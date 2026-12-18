@@ -1,6 +1,7 @@
 import {
   FolderItem,
   LanguageCode,
+  PdfBrandingProfile,
   ProjectGroupItem,
   TaskAttachment,
   TaskItem,
@@ -17,6 +18,47 @@ import {
   formatDateTimeStamp,
   formatFileSize,
 } from './taskLogic';
+import { loadPdfBranding } from './offlineStorage';
+
+export function hasPdfBranding(branding?: PdfBrandingProfile | null): boolean {
+  if (!branding) return false;
+  return Boolean(
+    branding.companyName?.trim() ||
+      branding.editorName?.trim() ||
+      branding.phone?.trim() ||
+      branding.email?.trim() ||
+      branding.logoDataUrl?.trim()
+  );
+}
+
+export function formatPdfBrandingMeta(
+  branding: PdfBrandingProfile,
+  preparedByLabel = 'Editor'
+): {
+  primaryLine: string;
+  secondaryLine: string;
+  contactLine: string;
+  footerLine: string;
+} {
+  const company = (branding.companyName || '').trim();
+  const editor = (branding.editorName || '').trim();
+  const phone = (branding.phone || '').trim();
+  const email = (branding.email || '').trim();
+
+  const primaryLine = company || (editor ? `${preparedByLabel}: ${editor}` : '');
+  const secondaryLine = company && editor ? `${preparedByLabel}: ${editor}` : '';
+  const contactParts = [phone, email].filter(Boolean);
+  const contactLine = contactParts.join('   ·   ');
+  const footerParts = [
+    company,
+    editor ? `${preparedByLabel}: ${editor}` : '',
+    phone,
+    email,
+  ].filter(Boolean);
+  const footerLine = footerParts.join('  ·  ');
+
+  return { primaryLine, secondaryLine, contactLine, footerLine };
+}
 
 /**
  * Computes aspect-fit drawing coordinates (x, y, width, height) for rendering
@@ -260,16 +302,29 @@ async function renderReportToPdf(
   progressPercent: number,
   lines: ReportLine[],
   lang: LanguageCode,
-  filename: string
+  filename: string,
+  preparedByLabel = 'Editor',
+  brandingOverride?: PdfBrandingProfile
 ): Promise<void> {
   const isRtl = lang === 'ar' || lang === 'he';
   const width = 1240;
 
-  // Preload all photo thumbnails before drawing onto canvas
-  const imageMap = await preloadPhotoMap(lines);
+  const branding = brandingOverride ?? loadPdfBranding();
+  const showBranding = hasPdfBranding(branding);
+  const brandingMeta = formatPdfBrandingMeta(branding, preparedByLabel);
+  const brandingBannerHeight = showBranding ? 124 : 0;
+  const footerHeight = showBranding && brandingMeta.footerLine ? 64 : 0;
+
+  // Preload all photo thumbnails and optional company logo before drawing onto canvas
+  const [imageMap, logoImg] = await Promise.all([
+    preloadPhotoMap(lines),
+    showBranding && branding.logoDataUrl
+      ? loadImageElement(branding.logoDataUrl)
+      : Promise.resolve(null),
+  ]);
 
   const THUMB_ROW_HEIGHT = 310;
-  let dynamicHeight = 360;
+  let dynamicHeight = 360 + brandingBannerHeight + footerHeight;
   for (const line of lines) {
     if (line.dividerBefore) dynamicHeight += 46;
     if (line.photoPair && line.photoPair.length > 0) {
@@ -294,23 +349,95 @@ async function renderReportToPdf(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, estimatedHeight);
 
-  // Top Header Accent Banner
-  ctx.fillStyle = '#0F172A';
-  ctx.fillRect(0, 0, width, 165);
-
   const marginX = 72;
   const startX = isRtl ? width - marginX : marginX;
 
+  // Optional Branded Header Strip (Logo + Company + Editor + Phone + Email)
+  if (showBranding) {
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(0, 0, width, brandingBannerHeight);
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, brandingBannerHeight - 1);
+    ctx.lineTo(width, brandingBannerHeight - 1);
+    ctx.stroke();
+
+    const logoBoxW = 148;
+    const logoBoxH = 84;
+    const logoGap = 24;
+    let textStartX = startX;
+    let textMaxW = width - marginX * 2;
+
+    if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
+      const logoBoxX = isRtl ? width - marginX - logoBoxW : marginX;
+      const logoBoxY = Math.round((brandingBannerHeight - logoBoxH) / 2);
+      const rect = computeThumbnailDrawRect(
+        logoImg.naturalWidth,
+        logoImg.naturalHeight,
+        logoBoxX,
+        logoBoxY,
+        logoBoxW,
+        logoBoxH
+      );
+      ctx.drawImage(logoImg, rect.x, rect.y, rect.width, rect.height);
+      textStartX = isRtl
+        ? width - marginX - logoBoxW - logoGap
+        : marginX + logoBoxW + logoGap;
+      textMaxW = width - marginX * 2 - logoBoxW - logoGap;
+    }
+
+    const detailLines: Array<{ text: string; font: string; color: string; gap: number }> = [];
+    if (brandingMeta.primaryLine) {
+      detailLines.push({
+        text: brandingMeta.primaryLine,
+        font: 'bold 24px "Plus Jakarta Sans", "IBM Plex Sans Arabic", "Heebo", sans-serif',
+        color: '#0F172A',
+        gap: 30,
+      });
+    }
+    if (brandingMeta.secondaryLine) {
+      detailLines.push({
+        text: brandingMeta.secondaryLine,
+        font: '600 17px "DM Sans", "IBM Plex Sans Arabic", "Heebo", sans-serif',
+        color: '#334155',
+        gap: 24,
+      });
+    }
+    if (brandingMeta.contactLine) {
+      detailLines.push({
+        text: brandingMeta.contactLine,
+        font: '16px "DM Sans", "IBM Plex Sans Arabic", "Heebo", sans-serif',
+        color: '#475569',
+        gap: 22,
+      });
+    }
+
+    const totalTextH = detailLines.reduce((sum, item) => sum + item.gap, 0);
+    let brandY = Math.max(36, Math.round((brandingBannerHeight - totalTextH) / 2) + 22);
+    for (const item of detailLines) {
+      ctx.font = item.font;
+      ctx.fillStyle = item.color;
+      ctx.fillText(item.text, textStartX, brandY, textMaxW);
+      brandY += item.gap;
+    }
+  }
+
+  // Top Header Accent Banner
+  const headerTopY = brandingBannerHeight;
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, headerTopY, width, 165);
+
   ctx.font = 'bold 34px "Plus Jakarta Sans", "IBM Plex Sans Arabic", "Heebo", sans-serif';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(title, startX, 76);
+  ctx.fillText(title, startX, headerTopY + 76, width - marginX * 2);
 
   ctx.font = '20px "DM Sans", "IBM Plex Sans Arabic", "Heebo", sans-serif';
   ctx.fillStyle = '#94A3B8';
-  ctx.fillText(subtitle, startX, 116);
+  ctx.fillText(subtitle, startX, headerTopY + 116, width - marginX * 2);
 
   // Overall Progress Bar Box
-  let y = 215;
+  let y = headerTopY + 215;
   ctx.fillStyle = '#F8FAFC';
   ctx.fillRect(marginX, y - 34, width - marginX * 2, 76);
   ctx.strokeStyle = '#E2E8F0';
@@ -449,6 +576,21 @@ async function renderReportToPdf(
       );
       y += 18;
     }
+  }
+
+  // Optional subtle branded footer bar
+  if (showBranding && brandingMeta.footerLine) {
+    const footerY = estimatedHeight - 36;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(marginX, footerY - 22);
+    ctx.lineTo(width - marginX, footerY - 22);
+    ctx.stroke();
+
+    ctx.font = '14px "DM Sans", "IBM Plex Sans Arabic", "Heebo", sans-serif';
+    ctx.fillStyle = '#64748B';
+    ctx.fillText(brandingMeta.footerLine, startX, footerY, width - marginX * 2);
   }
 
   const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.92);
@@ -616,7 +758,8 @@ export async function exportTaskToPdf(
     prog,
     lines,
     lang,
-    `task_${task.id}_report.pdf`
+    `task_${task.id}_report.pdf`,
+    t.pdfPreparedByLabel
   );
 }
 
@@ -723,7 +866,8 @@ export async function exportProjectToPdf(
     avgProgress,
     lines,
     lang,
-    `project_${project.id}_report.pdf`
+    `project_${project.id}_report.pdf`,
+    t.pdfPreparedByLabel
   );
 }
 
@@ -833,7 +977,8 @@ export async function exportFolderToPdf(
     avgProgress,
     lines,
     lang,
-    `folder_${folder.id}_report.pdf`
+    `folder_${folder.id}_report.pdf`,
+    t.pdfPreparedByLabel
   );
 }
 

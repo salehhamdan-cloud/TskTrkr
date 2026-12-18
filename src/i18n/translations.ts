@@ -306,8 +306,15 @@ export interface TranslationDictionary {
   // Move Tasks & Groups
   moveTaskButton: string;
   duplicateTaskButton: string;
+  duplicateProjectButton: string;
+  duplicateFolderButton: string;
   taskCopySuffix: string;
   taskDuplicatedToast: string;
+  projectDuplicatedToast: string;
+  folderDuplicatedToast: string;
+  moveItemUp: string;
+  moveItemDown: string;
+  dragToReorder: string;
   moveGroupButton: string;
   moveTaskModalTitle: string;
   moveGroupModalTitle: string;
@@ -420,6 +427,26 @@ export interface TranslationDictionary {
   batchMoveToGroupLabel: string;
   batchDeleteSelectedButton: string;
   batchUpdatedToast: string;
+  // 6. PDF Branding & Task Edit Toggle
+  pdfBrandingSectionTitle: string;
+  pdfBrandingSectionDesc: string;
+  pdfEditorNameLabel: string;
+  pdfEditorNamePlaceholder: string;
+  pdfCompanyNameLabel: string;
+  pdfCompanyNamePlaceholder: string;
+  pdfPhoneLabel: string;
+  pdfPhonePlaceholder: string;
+  pdfEmailLabel: string;
+  pdfEmailPlaceholder: string;
+  pdfLogoLabel: string;
+  pdfUploadLogoButton: string;
+  pdfRemoveLogoButton: string;
+  pdfLogoHint: string;
+  pdfSaveBrandingButton: string;
+  pdfBrandingSavedSuccess: string;
+  pdfPreparedByLabel: string;
+  pdfPreviewLabel: string;
+  toggleTaskEditSection: string;
 }
 
 export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
@@ -724,8 +751,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     filePreviewModalTitle: 'File Preview',
     moveTaskButton: 'Move Task',
     duplicateTaskButton: 'Duplicate',
+    duplicateProjectButton: 'Duplicate Group',
+    duplicateFolderButton: 'Duplicate Folder',
     taskCopySuffix: 'Copy',
     taskDuplicatedToast: 'Task duplicated',
+    projectDuplicatedToast: 'Project group duplicated',
+    folderDuplicatedToast: 'Folder duplicated',
+    moveItemUp: 'Move up',
+    moveItemDown: 'Move down',
+    dragToReorder: 'Drag to reorder',
     moveGroupButton: 'Move Group',
     moveTaskModalTitle: 'Move Task to Another Group',
     moveGroupModalTitle: 'Move Group to Another Folder',
@@ -832,6 +866,25 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     batchMoveToGroupLabel: 'Move to Group...',
     batchDeleteSelectedButton: 'Move Selected to Trash',
     batchUpdatedToast: 'Batch update applied to selected tasks',
+    pdfBrandingSectionTitle: 'PDF Export Branding & Editor Details',
+    pdfBrandingSectionDesc: 'Add your editor name, company, phone, email, and logo to appear automatically on all exported PDF reports.',
+    pdfEditorNameLabel: 'Editor Name',
+    pdfEditorNamePlaceholder: 'e.g. Saleh Hmdan',
+    pdfCompanyNameLabel: 'Company Name',
+    pdfCompanyNamePlaceholder: 'e.g. Acme Engineering Ltd.',
+    pdfPhoneLabel: 'Phone',
+    pdfPhonePlaceholder: 'e.g. +972-50-000-0000',
+    pdfEmailLabel: 'Email',
+    pdfEmailPlaceholder: 'e.g. name@company.com',
+    pdfLogoLabel: 'Company / Report Logo',
+    pdfUploadLogoButton: 'Upload Logo',
+    pdfRemoveLogoButton: 'Remove Logo',
+    pdfLogoHint: 'PNG, JPG, or SVG. Displayed cleanly in the PDF report header.',
+    pdfSaveBrandingButton: 'Save PDF Branding',
+    pdfBrandingSavedSuccess: 'PDF export details saved successfully.',
+    pdfPreparedByLabel: 'Editor',
+    pdfPreviewLabel: 'PDF Header Preview',
+    toggleTaskEditSection: 'Task Details & Settings',
   },
   ar: {
     appName: 'متتبع المهام',
@@ -1134,8 +1187,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     filePreviewModalTitle: 'معاينة الملف المرفق',
     moveTaskButton: 'نقل المهمة',
     duplicateTaskButton: 'تكرار',
+    duplicateProjectButton: 'تكرار المجموعة',
+    duplicateFolderButton: 'تكرار المجلد',
     taskCopySuffix: 'نسخة',
     taskDuplicatedToast: 'تم تكرار المهمة',
+    projectDuplicatedToast: 'تم تكرار المجموعة / المشروع',
+    folderDuplicatedToast: 'تم تكرار المجلد',
+    moveItemUp: 'تحريك للأعلى',
+    moveItemDown: 'تحريك للأسفل',
+    dragToReorder: 'اسحب لإعادة الترتيب',
     moveGroupButton: 'نقل المجموعة',
     moveTaskModalTitle: 'نقل المهمة إلى مجموعة أخرى',
     moveGroupModalTitle: 'نقل المجموعة / المشروع إلى مجلد آخر',
@@ -1242,6 +1302,25 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     batchMoveToGroupLabel: 'نقل إلى مجموعة...',
     batchDeleteSelectedButton: 'نقل المحدد لسلة المحذوفات',
     batchUpdatedToast: 'تم تطبيق التعديل الجماعي على المهام المحددة',
+    pdfBrandingSectionTitle: 'هوية ملف PDF وبيانات المحرر',
+    pdfBrandingSectionDesc: 'أضف اسم المحرر والشركة ورقم الهاتف والبريد الإلكتروني والشعار لتظهر تلقائياً في جميع ملفات PDF المصدرة.',
+    pdfEditorNameLabel: 'اسم المحرر',
+    pdfEditorNamePlaceholder: 'مثال: صالح حمدان',
+    pdfCompanyNameLabel: 'اسم الشركة',
+    pdfCompanyNamePlaceholder: 'مثال: شركة الهندسة المتقدمة',
+    pdfPhoneLabel: 'رقم الهاتف',
+    pdfPhonePlaceholder: 'مثال: +972-50-000-0000',
+    pdfEmailLabel: 'البريد الإلكتروني',
+    pdfEmailPlaceholder: 'مثال: name@company.com',
+    pdfLogoLabel: 'شعار الشركة / التقرير',
+    pdfUploadLogoButton: 'رفع شعار',
+    pdfRemoveLogoButton: 'إزالة الشعار',
+    pdfLogoHint: 'PNG أو JPG أو SVG. يظهر بوضوح في ترويسة ملف PDF.',
+    pdfSaveBrandingButton: 'حفظ بيانات PDF',
+    pdfBrandingSavedSuccess: 'تم حفظ بيانات ترويسة PDF بنجاح.',
+    pdfPreparedByLabel: 'المحرر',
+    pdfPreviewLabel: 'معاينة ترويسة PDF',
+    toggleTaskEditSection: 'تفاصيل وإعدادات المهمة',
   },
   he: {
     appName: 'מעקב משימות Task Tracker',
@@ -1544,8 +1623,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     filePreviewModalTitle: 'תצוגה מקדימה של קובץ',
     moveTaskButton: 'העבר משימה',
     duplicateTaskButton: 'שכפל',
+    duplicateProjectButton: 'שכפל פרויקט',
+    duplicateFolderButton: 'שכפל תיקייה',
     taskCopySuffix: 'עותק',
     taskDuplicatedToast: 'המשימה שוכפלה',
+    projectDuplicatedToast: 'הפרויקט שוכפל',
+    folderDuplicatedToast: 'התיקייה שוכפלה',
+    moveItemUp: 'הזז למעלה',
+    moveItemDown: 'הזז למטה',
+    dragToReorder: 'גרור לשינוי סדר',
     moveGroupButton: 'העבר קבוצה',
     moveTaskModalTitle: 'העברת משימה לקבוצה אחרת',
     moveGroupModalTitle: 'העברת קבוצה / פרויקט לתיקייה אחרת',
@@ -1652,6 +1738,25 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     batchMoveToGroupLabel: 'העבר לקבוצה...',
     batchDeleteSelectedButton: 'העבר נבחרים לסל המיחזור',
     batchUpdatedToast: 'העדכון המרובה הוחל על המשימות שנבחרו',
+    pdfBrandingSectionTitle: 'פרטי עורך ומיתוג לייצוא PDF',
+    pdfBrandingSectionDesc: 'הוסף שם עורך, חברה, טלפון, אימייל ולוגו שיופיעו אוטומטית בכל קבצי ה-PDF המיוצאים.',
+    pdfEditorNameLabel: 'שם העורך',
+    pdfEditorNamePlaceholder: 'למשל: סאלח חמדאן',
+    pdfCompanyNameLabel: 'שם החברה',
+    pdfCompanyNamePlaceholder: 'למשל: חברת הנדסה בע״מ',
+    pdfPhoneLabel: 'טלפון',
+    pdfPhonePlaceholder: 'למשל: 050-000-0000',
+    pdfEmailLabel: 'אימייל',
+    pdfEmailPlaceholder: 'למשל: name@company.com',
+    pdfLogoLabel: 'לוגו חברה / דוח',
+    pdfUploadLogoButton: 'העלה לוגו',
+    pdfRemoveLogoButton: 'הסר לוגו',
+    pdfLogoHint: 'PNG, JPG או SVG. מוצג בצורה נקייה בכותרת קובץ ה-PDF.',
+    pdfSaveBrandingButton: 'שמור פרטי PDF',
+    pdfBrandingSavedSuccess: 'פרטי ייצוא ה-PDF נשמרו בהצלחה.',
+    pdfPreparedByLabel: 'עורך',
+    pdfPreviewLabel: 'תצוגה מקדימה לכותרת PDF',
+    toggleTaskEditSection: 'פרטי והגדרות משימה',
   },
 };
 

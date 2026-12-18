@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -24,6 +24,7 @@ import {
   Pin,
   Plus,
   Repeat,
+  SlidersHorizontal,
   Tag,
   Trash2,
   Upload,
@@ -248,10 +249,27 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [editingSubTodoId, setEditingSubTodoId] = useState<string | null>(null);
   const [editingSubTodoTitle, setEditingSubTodoTitle] = useState('');
 
-  // Collapsing states for main sections
-  const [isTodosCollapsed, setIsTodosCollapsed] = useState(false);
-  const [isUpdatesCollapsed, setIsUpdatesCollapsed] = useState(false);
-  const [isAttachmentsCollapsed, setIsAttachmentsCollapsed] = useState(false);
+  // Collapsing states for main sections: closed by default, open only if they have items
+  const [isTodosCollapsed, setIsTodosCollapsed] = useState(() => task.todos.length === 0);
+  const [isUpdatesCollapsed, setIsUpdatesCollapsed] = useState(
+    () => task.updates.length === 0
+  );
+  const [isAttachmentsCollapsed, setIsAttachmentsCollapsed] = useState(
+    () => task.attachments.length === 0
+  );
+
+  // Edit section under the progress bar: hidden by default
+  const [isProgressEditExpanded, setIsProgressEditExpanded] = useState(false);
+
+  useEffect(() => {
+    setIsTodosCollapsed(task.todos.length === 0);
+    setIsUpdatesCollapsed(task.updates.length === 0);
+    setIsAttachmentsCollapsed(task.attachments.length === 0);
+    setIsProgressEditExpanded(false);
+    setIsEditingTaskHeader(false);
+  }, [task.id]);
+
+  const showTaskEditSection = isEditingTaskHeader || isProgressEditExpanded;
 
   // Collapsing states for individual to-do sub-todos lists & individual update photos
   const [collapsedTodoSubs, setCollapsedTodoSubs] = useState<Record<string, boolean>>({});
@@ -728,6 +746,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     {displayDesc}
                   </p>
                 )}
+                {(task.tags || []).length > 0 && !showTaskEditSection && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {(task.tags || []).map((tg) => (
+                      <span
+                        key={tg.id}
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                          TAG_PILL_STYLES[tg.color] || TAG_PILL_STYLES.blue
+                        }`}
+                      >
+                        {tg.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 max-w-full">
@@ -859,13 +891,32 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   {task.todos.length > 0 ? t.autoSyncedFromTodos : t.manualProgressHint}
                 </p>
               </div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                {progress}%
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="toggle-task-edit-section-btn"
+                  onClick={() => setIsProgressEditExpanded((prev) => !prev)}
+                  title={t.toggleTaskEditSection}
+                  aria-label={t.toggleTaskEditSection}
+                  aria-expanded={showTaskEditSection}
+                  className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    showTaskEditSection
+                      ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                </button>
+                <div className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                  {progress}%
+                </div>
               </div>
             </div>
 
             <div
-              className="w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mb-4"
+              className={`w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden ${
+                showTaskEditSection ? 'mb-4' : ''
+              }`}
               role="progressbar"
               aria-valuenow={progress}
               aria-valuemin={0}
@@ -880,7 +931,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
+            {showTaskEditSection && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-700/60">
               <div>
                 <label
                   htmlFor="detail-task-status"
@@ -1197,74 +1250,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 />
               </div>
             )}
+              </>
+            )}
           </section>
-
-          {/* QUICK ADD ACTION BUTTONS BAR */}
-          <div
-            data-testid="task-quick-add-bar"
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-          >
-            <button
-              type="button"
-              data-testid="open-add-todo-modal-btn"
-              onClick={() => setActiveAddModal('todo')}
-              className="h-11 px-4 rounded-xl border border-blue-300 dark:border-blue-800/80 bg-blue-50/80 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                  <Plus className="w-4 h-4" />
-                </span>
-                <span className="truncate">{t.addTodoButton}</span>
-              </span>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 shrink-0">
-                {completedTodos}/{task.todos.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-add-update-modal-btn"
-              onClick={() => {
-                setUpdateTimestamp(getNowLocalDatetime());
-                setActiveAddModal('update');
-              }}
-              className="h-11 px-4 rounded-xl border border-emerald-300 dark:border-emerald-800/80 bg-emerald-50/80 hover:bg-emerald-100/80 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <Clock className="w-4 h-4" />
-                </span>
-                <span className="truncate">{t.postUpdateButton}</span>
-              </span>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 shrink-0">
-                {task.updates.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-add-attachment-modal-btn"
-              onClick={() => setActiveAddModal('attachment')}
-              className="h-11 px-4 rounded-xl border border-indigo-300 dark:border-indigo-800/80 bg-indigo-50/80 hover:bg-indigo-100/80 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <span className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                  <Upload className="w-4 h-4" />
-                </span>
-                <span className="truncate">{t.attachmentsSectionTitle}</span>
-              </span>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-900/80 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 shrink-0">
-                {task.attachments.length}
-              </span>
-            </button>
-          </div>
 
           {/* SECTION 2: TO-DO CHECKLIST (BLUE OUTLINED CARD) */}
           <section
             aria-labelledby="nested-todo-heading"
             className="rounded-xl border border-blue-200/90 dark:border-blue-900/60 bg-blue-50/20 dark:bg-slate-900/60 p-3.5 sm:p-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 ${
+                !isTodosCollapsed ? 'mb-3' : ''
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsTodosCollapsed((prev) => !prev)}
@@ -1336,16 +1335,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             {!isTodosCollapsed && (
               <>
                 {filteredTodos.length === 0 ? (
-                  <div className="py-5 px-4 text-center border border-dashed border-blue-200 dark:border-blue-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500 flex flex-col items-center gap-2">
+                  <div className="py-5 px-4 text-center border border-dashed border-blue-200 dark:border-blue-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500">
                     <span>{t.noTodosYet}</span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveAddModal('todo')}
-                      className="h-8 px-3 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{t.addTodoButton}</span>
-                    </button>
                   </div>
                 ) : (
                   <ul className="space-y-2">
@@ -1779,7 +1770,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             aria-labelledby="task-updates-heading"
             className="rounded-xl border border-emerald-200/90 dark:border-emerald-900/60 bg-emerald-50/20 dark:bg-slate-900/60 p-3.5 sm:p-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 ${
+                !isUpdatesCollapsed ? 'mb-3' : ''
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsUpdatesCollapsed((prev) => !prev)}
@@ -1845,19 +1840,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             {!isUpdatesCollapsed && (
               <>
                 {task.updates.length === 0 ? (
-                  <div className="py-5 px-4 text-center border border-dashed border-emerald-200 dark:border-emerald-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500 flex flex-col items-center gap-2">
+                  <div className="py-5 px-4 text-center border border-dashed border-emerald-200 dark:border-emerald-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500">
                     <span>{t.noUpdatesYet}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUpdateTimestamp(getNowLocalDatetime());
-                        setActiveAddModal('update');
-                      }}
-                      className="h-8 px-3 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{t.postUpdateButton}</span>
-                    </button>
                   </div>
                 ) : displayedUpdates.length === 0 ? (
                   <div className="py-5 px-4 text-center border border-dashed border-emerald-200 dark:border-emerald-900/60 rounded-xl text-xs text-slate-500 space-y-1">
@@ -2033,7 +2017,11 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             aria-labelledby="attachments-heading"
             className="rounded-xl border border-indigo-200/90 dark:border-indigo-900/60 bg-indigo-50/20 dark:bg-slate-900/60 p-3.5 sm:p-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 ${
+                !isAttachmentsCollapsed ? 'mb-3' : ''
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setIsAttachmentsCollapsed((prev) => !prev)}
@@ -2104,18 +2092,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             {!isAttachmentsCollapsed && (
               <>
                 {task.attachments.length === 0 ? (
-                  <div className="py-5 px-4 text-center border border-dashed border-indigo-200 dark:border-indigo-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500 flex flex-col items-center gap-2">
+                  <div className="py-5 px-4 text-center border border-dashed border-indigo-200 dark:border-indigo-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500">
                     <span>{t.noAttachmentsYet}</span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveAddModal('attachment')}
-                      className="h-8 px-3 rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {t.uploadPhotoButton} / {t.attachFileButton}
-                      </span>
-                    </button>
                   </div>
                 ) : displayedAttachments.length === 0 ? (
                   <div className="py-5 px-4 text-center border border-dashed border-indigo-200 dark:border-indigo-900/60 rounded-xl text-xs text-slate-500 flex flex-col items-center justify-center gap-2">

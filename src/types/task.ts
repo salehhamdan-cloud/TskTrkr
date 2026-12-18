@@ -243,3 +243,12 @@ export interface ProjectMetrics {
   }>;
   priorityBreakdown: Record<TaskPriority, { total: number; avgProgress: number }>;
 }
+
+export interface PdfBrandingProfile {
+  editorName: string;
+  companyName: string;
+  phone: string;
+  email: string;
+  logoDataUrl?: string;
+}
+

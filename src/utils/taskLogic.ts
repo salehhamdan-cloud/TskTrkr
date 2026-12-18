@@ -2647,25 +2647,15 @@ export function buildTasksCsvReport(
 }
 
 /**
- * Duplicates a task with fresh unique IDs for all nested todos, sub-todos,
- * updates, attachments, photos, and tags, inserting the copy directly after the original.
+ * Internal helper that deep-clones a TaskItem with fresh unique IDs for all
+ * nested todos, sub-todos, updates, attachments, photos, and tags.
  */
-export function duplicateTask(
-  state: WorkspaceState,
-  taskId: string,
-  options?: {
-    resolvedTitle?: string;
-    copySuffix?: string;
-  },
-  nowIso = new Date().toISOString()
-): { state: WorkspaceState; duplicatedTask?: TaskItem } {
-  const sourceIndex = state.tasks.findIndex((t) => t.id === taskId);
-  if (sourceIndex === -1) return { state };
-
-  const source = state.tasks[sourceIndex];
+function cloneTaskEntity(
+  source: TaskItem,
+  overrides: Partial<TaskItem>,
+  nowIso: string
+): TaskItem {
   const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const copySuffix = (options?.copySuffix || 'Copy').trim() || 'Copy';
-  const baseTitle = (options?.resolvedTitle || source.title).trim();
 
   const cloneAttachment = (
     att: TaskAttachment,
@@ -2719,18 +2709,10 @@ export function duplicateTask(
       }))
     : undefined;
 
-  const duplicatedTask: TaskItem = {
+  return {
     ...source,
     id: `tsk-${uid()}`,
-    title: `${baseTitle} (${copySuffix})`,
-    localizedTitle:
-      !options?.resolvedTitle && source.localizedTitle
-        ? {
-            en: `${source.localizedTitle.en} (${copySuffix})`,
-            ar: `${source.localizedTitle.ar} (${copySuffix})`,
-            he: `${source.localizedTitle.he} (${copySuffix})`,
-          }
-        : undefined,
+    localizedTitle: source.localizedTitle ? { ...source.localizedTitle } : undefined,
     localizedDescription: source.localizedDescription
       ? { ...source.localizedDescription }
       : undefined,
@@ -2742,7 +2724,45 @@ export function duplicateTask(
     attachments: clonedAttachments,
     createdAt: nowIso,
     updatedAt: nowIso,
+    ...overrides,
   };
+}
+
+/**
+ * Duplicates a task with fresh unique IDs for all nested todos, sub-todos,
+ * updates, attachments, photos, and tags, inserting the copy directly after the original.
+ */
+export function duplicateTask(
+  state: WorkspaceState,
+  taskId: string,
+  options?: {
+    resolvedTitle?: string;
+    copySuffix?: string;
+  },
+  nowIso = new Date().toISOString()
+): { state: WorkspaceState; duplicatedTask?: TaskItem } {
+  const sourceIndex = state.tasks.findIndex((t) => t.id === taskId);
+  if (sourceIndex === -1) return { state };
+
+  const source = state.tasks[sourceIndex];
+  const copySuffix = (options?.copySuffix || 'Copy').trim() || 'Copy';
+  const baseTitle = (options?.resolvedTitle || source.title).trim();
+
+  const duplicatedTask = cloneTaskEntity(
+    source,
+    {
+      title: `${baseTitle} (${copySuffix})`,
+      localizedTitle:
+        !options?.resolvedTitle && source.localizedTitle
+          ? {
+              en: `${source.localizedTitle.en} (${copySuffix})`,
+              ar: `${source.localizedTitle.ar} (${copySuffix})`,
+              he: `${source.localizedTitle.he} (${copySuffix})`,
+            }
+          : undefined,
+    },
+    nowIso
+  );
 
   const nextTasks = [...state.tasks];
   nextTasks.splice(sourceIndex + 1, 0, duplicatedTask);
@@ -2755,6 +2775,210 @@ export function duplicateTask(
     duplicatedTask,
   };
 }
+
+/**
+ * Reorders top-level folders/lists by moving sourceFolderId to targetFolderId's position.
+ */
+export function reorderFolders(
+  state: WorkspaceState,
+  sourceFolderId: string,
+  targetFolderId: string
+): WorkspaceState {
+  if (!sourceFolderId || !targetFolderId || sourceFolderId === targetFolderId) {
+    return state;
+  }
+  const fromIndex = state.folders.findIndex((f) => f.id === sourceFolderId);
+  const toIndex = state.folders.findIndex((f) => f.id === targetFolderId);
+  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
+    return state;
+  }
+  const nextFolders = [...state.folders];
+  const [moved] = nextFolders.splice(fromIndex, 1);
+  nextFolders.splice(toIndex, 0, moved);
+  return {
+    ...state,
+    folders: nextFolders,
+  };
+}
+
+/**
+ * Reorders project groups/lists by moving sourceProjectId to targetProjectId's position.
+ */
+export function reorderProjects(
+  state: WorkspaceState,
+  sourceProjectId: string,
+  targetProjectId: string
+): WorkspaceState {
+  if (!sourceProjectId || !targetProjectId || sourceProjectId === targetProjectId) {
+    return state;
+  }
+  const fromIndex = state.projects.findIndex((p) => p.id === sourceProjectId);
+  const toIndex = state.projects.findIndex((p) => p.id === targetProjectId);
+  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
+    return state;
+  }
+  const nextProjects = [...state.projects];
+  const [moved] = nextProjects.splice(fromIndex, 1);
+  nextProjects.splice(toIndex, 0, moved);
+  return {
+    ...state,
+    projects: nextProjects,
+  };
+}
+
+/**
+ * Duplicates a project/group and all of its tasks (with fresh unique IDs),
+ * inserting the duplicated project right after the original.
+ */
+export function duplicateProject(
+  state: WorkspaceState,
+  projectId: string,
+  options?: {
+    resolvedName?: string;
+    copySuffix?: string;
+  },
+  nowIso = new Date().toISOString()
+): { state: WorkspaceState; duplicatedProject?: ProjectGroupItem } {
+  const sourceIndex = state.projects.findIndex((p) => p.id === projectId);
+  if (sourceIndex === -1) return { state };
+
+  const source = state.projects[sourceIndex];
+  const copySuffix = (options?.copySuffix || 'Copy').trim() || 'Copy';
+  const baseName = (options?.resolvedName || source.name).trim();
+  const newProjectId = `prj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const newProjectName = `${baseName} (${copySuffix})`;
+
+  const duplicatedProject: ProjectGroupItem = {
+    ...source,
+    id: newProjectId,
+    name: newProjectName,
+    localizedName:
+      !options?.resolvedName && source.localizedName
+        ? {
+            en: `${source.localizedName.en} (${copySuffix})`,
+            ar: `${source.localizedName.ar} (${copySuffix})`,
+            he: `${source.localizedName.he} (${copySuffix})`,
+          }
+        : undefined,
+    localizedDescription: source.localizedDescription
+      ? { ...source.localizedDescription }
+      : undefined,
+    pinned: false,
+    createdAt: nowIso,
+  };
+
+  const nextProjects = [...state.projects];
+  nextProjects.splice(sourceIndex + 1, 0, duplicatedProject);
+
+  const clonedProjectTasks = state.tasks
+    .filter((tsk) => tsk.projectId === projectId)
+    .map((tsk) =>
+      cloneTaskEntity(
+        tsk,
+        {
+          folderId: source.folderId,
+          projectId: newProjectId,
+          project: newProjectName,
+        },
+        nowIso
+      )
+    );
+
+  return {
+    state: {
+      ...state,
+      projects: nextProjects,
+      tasks: [...state.tasks, ...clonedProjectTasks],
+    },
+    duplicatedProject,
+  };
+}
+
+/**
+ * Duplicates a folder/list along with all of its nested project groups and tasks
+ * (all with fresh unique IDs), inserting the copy directly after the original folder.
+ */
+export function duplicateFolder(
+  state: WorkspaceState,
+  folderId: string,
+  options?: {
+    resolvedName?: string;
+    copySuffix?: string;
+  },
+  nowIso = new Date().toISOString()
+): { state: WorkspaceState; duplicatedFolder?: FolderItem } {
+  const sourceIndex = state.folders.findIndex((f) => f.id === folderId);
+  if (sourceIndex === -1) return { state };
+
+  const source = state.folders[sourceIndex];
+  const copySuffix = (options?.copySuffix || 'Copy').trim() || 'Copy';
+  const baseName = (options?.resolvedName || source.name).trim();
+  const newFolderId = `fld-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const duplicatedFolder: FolderItem = {
+    ...source,
+    id: newFolderId,
+    name: `${baseName} (${copySuffix})`,
+    localizedName:
+      !options?.resolvedName && source.localizedName
+        ? {
+            en: `${source.localizedName.en} (${copySuffix})`,
+            ar: `${source.localizedName.ar} (${copySuffix})`,
+            he: `${source.localizedName.he} (${copySuffix})`,
+          }
+        : undefined,
+    createdAt: nowIso,
+  };
+
+  const nextFolders = [...state.folders];
+  nextFolders.splice(sourceIndex + 1, 0, duplicatedFolder);
+
+  const sourceProjects = state.projects.filter((p) => p.folderId === folderId);
+  const projectIdMap = new Map<string, string>();
+  const clonedProjects: ProjectGroupItem[] = sourceProjects.map((proj, idx) => {
+    const clonedProjId = `prj-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+    projectIdMap.set(proj.id, clonedProjId);
+    return {
+      ...proj,
+      id: clonedProjId,
+      folderId: newFolderId,
+      localizedName: proj.localizedName ? { ...proj.localizedName } : undefined,
+      localizedDescription: proj.localizedDescription
+        ? { ...proj.localizedDescription }
+        : undefined,
+      pinned: false,
+      createdAt: nowIso,
+    };
+  });
+
+  const clonedTasks: TaskItem[] = state.tasks
+    .filter(
+      (tsk) =>
+        tsk.folderId === folderId ||
+        (tsk.projectId !== undefined && projectIdMap.has(tsk.projectId))
+    )
+    .map((tsk) =>
+      cloneTaskEntity(
+        tsk,
+        {
+          folderId: newFolderId,
+          projectId: tsk.projectId ? projectIdMap.get(tsk.projectId) : undefined,
+        },
+        nowIso
+      )
+    );
+
+  return {
+    state: {
+      ...state,
+      folders: nextFolders,
+      projects: [...state.projects, ...clonedProjects],
+      tasks: [...state.tasks, ...clonedTasks],
+    },
+    duplicatedFolder,
+  };
+}
+
 
 
 

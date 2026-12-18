@@ -79,6 +79,7 @@ interface ProjectDetailViewProps {
   onUpdateProject: (projectId: string, patch: { name?: string; description?: string }) => void;
   onDeleteProject: (projectId: string) => void;
   onOpenNewTaskModal: () => void;
+  onDuplicateProject?: (projectId: string) => void;
   onMoveProject?: (projectId: string) => void;
   onMoveTask?: (taskId: string) => void;
   onDuplicateTask?: (taskId: string) => void;
@@ -118,6 +119,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onUpdateProject,
   onDeleteProject,
   onOpenNewTaskModal,
+  onDuplicateProject,
   onMoveProject,
   onMoveTask,
   onDuplicateTask,
@@ -513,6 +515,19 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden xl:inline">{t.exportExcelCsvButton}</span>
               </button>
+              {onDuplicateProject && (
+                <button
+                  type="button"
+                  data-testid="duplicate-project-header-btn"
+                  onClick={() => onDuplicateProject(project.id)}
+                  aria-label={t.duplicateProjectButton}
+                  title={t.duplicateProjectButton}
+                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="hidden xl:inline">{t.duplicateProjectButton}</span>
+                </button>
+              )}
               {onMoveProject && (
                 <button
                   type="button"

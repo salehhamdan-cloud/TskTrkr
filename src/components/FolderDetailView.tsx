@@ -1,11 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
   ArrowUpDown,
   Check,
+  Copy,
   FileSpreadsheet,
   FileText,
   Folder,
+  GripVertical,
   Layers,
   Pencil,
   Pin,
@@ -37,9 +41,12 @@ interface FolderDetailViewProps {
   t: TranslationDictionary;
   onSelectNode: (node: SelectedSidebarNode) => void;
   onUpdateFolder: (folderId: string, name: string) => void;
+  onDuplicateFolder?: (folderId: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onCreateProject: (folderId: string, name: string, description: string) => void;
   onUpdateProject: (projectId: string, patch: { name?: string; description?: string }) => void;
+  onDuplicateProject?: (projectId: string) => void;
+  onReorderProjects?: (sourceProjectId: string, targetProjectId: string) => void;
   onMoveProject?: (projectId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
@@ -53,9 +60,12 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
   t,
   onSelectNode,
   onUpdateFolder,
+  onDuplicateFolder,
   onDeleteFolder,
   onCreateProject,
   onUpdateProject,
+  onDuplicateProject,
+  onReorderProjects,
   onMoveProject,
   onTogglePinProject,
   onDeleteProject,
@@ -81,8 +91,10 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
 
   // Filter & sort state for projects in folder
   const [projectFilter, setProjectFilter] = useState<'all' | 'active' | 'completed'>('all');
-  const [projectSort, setProjectSort] = useState<'name' | 'progress' | 'taskCount'>('name');
+  const [projectSort, setProjectSort] = useState<'default' | 'name' | 'progress' | 'taskCount'>('default');
   const [projectSearch, setProjectSearch] = useState('');
+  const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+  const [dragOverProjectId, setDragOverProjectId] = useState<string | null>(null);
 
   const folderTasks = tasks.filter(
     (tsk) =>
@@ -124,6 +136,9 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
     list = [...list].sort((a, b) => {
       if (Boolean(a.pinned) !== Boolean(b.pinned)) {
         return a.pinned ? -1 : 1;
+      }
+      if (projectSort === 'default') {
+        return 0;
       }
       const aTasks = tasks.filter((tsk) => tsk.projectId === a.id);
       const bTasks = tasks.filter((tsk) => tsk.projectId === b.id);
@@ -250,6 +265,19 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                 <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden xl:inline">{t.exportExcelCsvButton}</span>
               </button>
+              {onDuplicateFolder && (
+                <button
+                  type="button"
+                  data-testid="duplicate-folder-header-btn"
+                  onClick={() => onDuplicateFolder(folder.id)}
+                  aria-label={t.duplicateFolderButton}
+                  title={t.duplicateFolderButton}
+                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="hidden xl:inline">{t.duplicateFolderButton}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -400,6 +428,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                   aria-label={t.sortProjectsBy}
                   className="bg-transparent text-xs text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
                 >
+                  <option value="default" className="dark:bg-slate-900">{t.sortDefault}</option>
                   <option value="name" className="dark:bg-slate-900">{t.sortByName}</option>
                   <option value="progress" className="dark:bg-slate-900">{t.sortByProgress}</option>
                   <option value="taskCount" className="dark:bg-slate-900">{t.sortByTaskCount}</option>
@@ -407,13 +436,13 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
               </div>
 
               {/* Reset if filtered */}
-              {(projectFilter !== 'all' || projectSearch.trim() || projectSort !== 'name') && (
+              {(projectFilter !== 'all' || projectSearch.trim() || projectSort !== 'default') && (
                 <button
                   type="button"
                   onClick={() => {
                     setProjectFilter('all');
                     setProjectSearch('');
-                    setProjectSort('name');
+                    setProjectSort('default');
                   }}
                   title={t.resetFilters}
                   className="h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1 text-xs cursor-pointer"
@@ -437,7 +466,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
               onClick={() => {
                 setProjectFilter('all');
                 setProjectSearch('');
-                setProjectSort('name');
+                setProjectSort('default');
               }}
               className="px-3 py-1 text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-md font-medium cursor-pointer"
             >
@@ -445,7 +474,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
             </button>
           </div>
         ) : (
-          filteredProjects.map((proj) => {
+          filteredProjects.map((proj, projIndex) => {
             const projName = resolveLocalizedText(proj.name, proj.localizedName, lang);
             const projDesc = resolveLocalizedText(
               proj.description,
@@ -460,11 +489,78 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                       projTasks.length
                   )
                 : 0;
+            const canReorderProjects =
+              Boolean(onReorderProjects) &&
+              projectSort === 'default' &&
+              filteredProjects.length > 1;
+            const prevSibling = projIndex > 0 ? filteredProjects[projIndex - 1] : null;
+            const nextSibling =
+              projIndex < filteredProjects.length - 1
+                ? filteredProjects[projIndex + 1]
+                : null;
+            const canMoveUp =
+              canReorderProjects &&
+              Boolean(prevSibling) &&
+              Boolean(prevSibling?.pinned) === Boolean(proj.pinned);
+            const canMoveDown =
+              canReorderProjects &&
+              Boolean(nextSibling) &&
+              Boolean(nextSibling?.pinned) === Boolean(proj.pinned);
+            const isDraggingThis = draggedProjectId === proj.id;
+            const isDragOverThis =
+              dragOverProjectId === proj.id &&
+              draggedProjectId !== null &&
+              draggedProjectId !== proj.id;
 
             return (
               <div
                 key={proj.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+                data-testid={`folder-project-card-${proj.id}`}
+                draggable={canReorderProjects && editingProjectId !== proj.id}
+                onDragStart={(e) => {
+                  if (!canReorderProjects || editingProjectId === proj.id) return;
+                  setDraggedProjectId(proj.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', proj.id);
+                }}
+                onDragOver={(e) => {
+                  if (!canReorderProjects || !draggedProjectId || draggedProjectId === proj.id) {
+                    return;
+                  }
+                  const draggedProj = filteredProjects.find((p) => p.id === draggedProjectId);
+                  if (!draggedProj || Boolean(draggedProj.pinned) !== Boolean(proj.pinned)) {
+                    return;
+                  }
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverProjectId !== proj.id) {
+                    setDragOverProjectId(proj.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverProjectId === proj.id) {
+                    setDragOverProjectId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!canReorderProjects || !onReorderProjects) return;
+                  e.preventDefault();
+                  const sourceId = draggedProjectId || e.dataTransfer.getData('text/plain');
+                  if (sourceId && sourceId !== proj.id) {
+                    onReorderProjects(sourceId, proj.id);
+                  }
+                  setDraggedProjectId(null);
+                  setDragOverProjectId(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedProjectId(null);
+                  setDragOverProjectId(null);
+                }}
+                className={`bg-white dark:bg-slate-900 border rounded-2xl p-3.5 sm:p-5 transition-colors ${
+                  isDragOverThis
+                    ? 'border-blue-500 ring-2 ring-blue-500/30'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                } ${isDraggingThis ? 'opacity-50' : ''}`}
               >
                 {editingProjectId === proj.id ? (
                   <div className="space-y-3">
@@ -504,25 +600,70 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                 ) : (
                   <div>
                     <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4 mb-3">
-                      <button
-                        type="button"
-                        onClick={() => onSelectNode({ type: 'project', id: proj.id })}
-                        className="text-start flex-1 min-w-[180px] max-w-full cursor-pointer group"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                            {projName}
-                          </h3>
-                        </div>
-                        {projDesc && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            {projDesc}
-                          </p>
+                      <div className="flex items-start gap-1.5 flex-1 min-w-[180px] max-w-full">
+                        {canReorderProjects && (
+                          <span
+                            title={t.dragToReorder}
+                            aria-hidden="true"
+                            className="mt-1 text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectNode({ type: 'project', id: proj.id })}
+                          className="text-start flex-1 min-w-0 cursor-pointer group"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                              {projName}
+                            </h3>
+                          </div>
+                          {projDesc && (
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                              {projDesc}
+                            </p>
+                          )}
+                        </button>
+                      </div>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        {canReorderProjects && onReorderProjects && (
+                          <>
+                            <button
+                              type="button"
+                              data-testid={`move-project-up-btn-${proj.id}`}
+                              disabled={!canMoveUp}
+                              onClick={() => {
+                                if (prevSibling) {
+                                  onReorderProjects(proj.id, prevSibling.id);
+                                }
+                              }}
+                              title={t.moveItemUp}
+                              aria-label={`${t.moveItemUp} ${projName}`}
+                              className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`move-project-down-btn-${proj.id}`}
+                              disabled={!canMoveDown}
+                              onClick={() => {
+                                if (nextSibling) {
+                                  onReorderProjects(proj.id, nextSibling.id);
+                                }
+                              }}
+                              title={t.moveItemDown}
+                              aria-label={`${t.moveItemDown} ${projName}`}
+                              className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                         {onTogglePinProject && (
                           <button
                             type="button"
@@ -537,6 +678,18 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                             }`}
                           >
                             <Pin className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDuplicateProject && (
+                          <button
+                            type="button"
+                            data-testid={`duplicate-project-btn-${proj.id}`}
+                            onClick={() => onDuplicateProject(proj.id)}
+                            title={t.duplicateProjectButton}
+                            aria-label={`${t.duplicateProjectButton} ${projName}`}
+                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
                         )}
                         {onMoveProject && (

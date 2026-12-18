@@ -12,6 +12,8 @@ import {
   createFolder,
   createProject,
   decodeDataUrlTextPreview,
+  duplicateFolder,
+  duplicateProject,
   duplicateTask,
   editAttachmentInTask,
   editTodoInTask,
@@ -22,6 +24,8 @@ import {
   removePhotoFromUpdateInTask,
   removeProject,
   removeTodoFromTask,
+  reorderFolders,
+  reorderProjects,
   reorderTodosInTask,
   resolveFilePreviewKind,
   searchWorkspace,
@@ -29,10 +33,19 @@ import {
   updateFolder,
   updateProject,
 } from './taskLogic';
-import { buildPdfFromJpegBytes, computeThumbnailDrawRect } from './pdfExport';
+import {
+  buildPdfFromJpegBytes,
+  computeThumbnailDrawRect,
+  formatPdfBrandingMeta,
+  hasPdfBranding,
+} from './pdfExport';
 import { TaskItem, WorkspaceState } from '../types/task';
 import { TRANSLATIONS } from '../i18n/translations';
-import { getDefaultWorkspaceState } from './offlineStorage';
+import {
+  getDefaultWorkspaceState,
+  loadPdfBranding,
+  savePdfBranding,
+} from './offlineStorage';
 
 const makeMockTask = (overrides: Partial<TaskItem> = {}): TaskItem => ({
   id: 'task-1',
@@ -1244,6 +1257,231 @@ test('duplicateTask deep-clones task, todos, sub-todos, updates, attachments, an
   assert.equal(missingRes.duplicatedTask, undefined);
   assert.equal(missingRes.state, state);
 });
+
+test('reorderFolders and reorderProjects reorder folders and project groups cleanly', () => {
+  const state: WorkspaceState = {
+    folders: [
+      { id: 'fld-1', name: 'Folder A', createdAt: '2026-11-01T00:00:00Z' },
+      { id: 'fld-2', name: 'Folder B', createdAt: '2026-11-02T00:00:00Z' },
+      { id: 'fld-3', name: 'Folder C', createdAt: '2026-11-03T00:00:00Z' },
+    ],
+    projects: [
+      { id: 'prj-1', folderId: 'fld-1', name: 'Group 1', description: '', createdAt: '2026-11-01T00:00:00Z' },
+      { id: 'prj-2', folderId: 'fld-1', name: 'Group 2', description: '', createdAt: '2026-11-02T00:00:00Z' },
+      { id: 'prj-3', folderId: 'fld-1', name: 'Group 3', description: '', createdAt: '2026-11-03T00:00:00Z' },
+    ],
+    tasks: [],
+  };
+
+  // Move Folder C to the top
+  const reorderedFolders = reorderFolders(state, 'fld-3', 'fld-1');
+  assert.deepEqual(
+    reorderedFolders.folders.map((f) => f.id),
+    ['fld-3', 'fld-1', 'fld-2']
+  );
+
+  // Move Group 1 to the bottom
+  const reorderedProjects = reorderProjects(reorderedFolders, 'prj-1', 'prj-3');
+  assert.deepEqual(
+    reorderedProjects.projects.map((p) => p.id),
+    ['prj-2', 'prj-3', 'prj-1']
+  );
+
+  // No-op on identical or unknown IDs
+  assert.equal(reorderFolders(reorderedProjects, 'fld-1', 'fld-1'), reorderedProjects);
+  assert.equal(reorderFolders(reorderedProjects, 'missing', 'fld-1'), reorderedProjects);
+  assert.equal(reorderProjects(reorderedProjects, 'prj-2', 'prj-2'), reorderedProjects);
+  assert.equal(reorderProjects(reorderedProjects, 'prj-2', 'missing'), reorderedProjects);
+});
+
+test('duplicateProject and duplicateFolder deep-clone groups, folders, and nested tasks with fresh unique IDs', () => {
+  const task1 = makeMockTask({
+    id: 'tsk-1',
+    folderId: 'fld-1',
+    projectId: 'prj-1',
+    project: 'Core Platform',
+    title: 'Database Migration',
+    todos: [
+      {
+        id: 'td-1',
+        title: 'Run schema check',
+        completed: true,
+        createdAt: '2026-11-08T09:00:00Z',
+        subTodos: [
+          {
+            id: 'sub-1',
+            todoId: 'td-1',
+            title: 'Verify indexes',
+            completed: true,
+            createdAt: '2026-11-08T09:05:00Z',
+          },
+        ],
+      },
+    ],
+  });
+
+  const task2 = makeMockTask({
+    id: 'tsk-2',
+    folderId: 'fld-2',
+    projectId: 'prj-2',
+    project: 'Marketing',
+    title: 'Launch Blog',
+  });
+
+  const state: WorkspaceState = {
+    folders: [
+      { id: 'fld-1', name: 'Engineering', createdAt: '2026-11-01T00:00:00Z' },
+      { id: 'fld-2', name: 'Growth', createdAt: '2026-11-02T00:00:00Z' },
+    ],
+    projects: [
+      {
+        id: 'prj-1',
+        folderId: 'fld-1',
+        name: 'Core Platform',
+        description: 'Backend services',
+        pinned: true,
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+      {
+        id: 'prj-2',
+        folderId: 'fld-2',
+        name: 'Marketing',
+        description: 'Campaigns',
+        createdAt: '2026-11-02T00:00:00Z',
+      },
+    ],
+    tasks: [task1, task2],
+  };
+
+  // 1. Duplicate project prj-1
+  const projDup = duplicateProject(
+    state,
+    'prj-1',
+    { resolvedName: 'Core Platform', copySuffix: 'Copy' },
+    '2026-12-18T12:10:00Z'
+  );
+  assert.ok(projDup.duplicatedProject);
+  assert.equal(projDup.state.projects.length, 3);
+  assert.equal(projDup.state.projects[1].id, projDup.duplicatedProject.id);
+  assert.equal(projDup.duplicatedProject.name, 'Core Platform (Copy)');
+  assert.equal(projDup.duplicatedProject.folderId, 'fld-1');
+  assert.equal(projDup.duplicatedProject.pinned, false);
+
+  const clonedProjTasks = projDup.state.tasks.filter(
+    (tsk) => tsk.projectId === projDup.duplicatedProject!.id
+  );
+  assert.equal(clonedProjTasks.length, 1);
+  assert.notEqual(clonedProjTasks[0].id, 'tsk-1');
+  assert.equal(clonedProjTasks[0].project, 'Core Platform (Copy)');
+  assert.notEqual(clonedProjTasks[0].todos[0].id, 'td-1');
+  assert.equal(
+    clonedProjTasks[0].todos[0].subTodos?.[0].todoId,
+    clonedProjTasks[0].todos[0].id
+  );
+
+  // 2. Duplicate folder fld-1 (with its original + duplicated project)
+  const folderDup = duplicateFolder(
+    projDup.state,
+    'fld-1',
+    { resolvedName: 'Engineering', copySuffix: 'Copy' },
+    '2026-12-18T12:15:00Z'
+  );
+  assert.ok(folderDup.duplicatedFolder);
+  assert.equal(folderDup.state.folders.length, 3);
+  assert.equal(folderDup.state.folders[1].id, folderDup.duplicatedFolder.id);
+  assert.equal(folderDup.duplicatedFolder.name, 'Engineering (Copy)');
+
+  const clonedFolderProjects = folderDup.state.projects.filter(
+    (p) => p.folderId === folderDup.duplicatedFolder!.id
+  );
+  assert.equal(clonedFolderProjects.length, 2);
+  assert.equal(
+    clonedFolderProjects.every((p) => p.id !== 'prj-1' && p.id !== projDup.duplicatedProject!.id),
+    true
+  );
+
+  const clonedFolderTasks = folderDup.state.tasks.filter(
+    (tsk) => tsk.folderId === folderDup.duplicatedFolder!.id
+  );
+  assert.equal(clonedFolderTasks.length, 2);
+  assert.equal(
+    clonedFolderTasks.every((tsk) =>
+      clonedFolderProjects.some((p) => p.id === tsk.projectId)
+    ),
+    true
+  );
+
+  // 3. Missing IDs return unchanged state
+  assert.equal(duplicateProject(state, 'missing').state, state);
+  assert.equal(duplicateFolder(state, 'missing').state, state);
+});
+
+test('PDF branding profile persists cleanly and formats PDF header/footer lines accurately', () => {
+  const localStore = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (key: string) => localStore.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      localStore.set(key, val);
+    },
+    removeItem: (key: string) => {
+      localStore.delete(key);
+    },
+  };
+  (globalThis as unknown as { window: any; localStorage: any }).window = {
+    localStorage: mockLocalStorage,
+  };
+  (globalThis as unknown as { localStorage: any }).localStorage = mockLocalStorage;
+
+  const initial = loadPdfBranding();
+  assert.equal(initial.editorName, '');
+  assert.equal(initial.companyName, '');
+  assert.equal(initial.phone, '');
+  assert.equal(initial.email, '');
+  assert.equal(initial.logoDataUrl, '');
+  assert.equal(hasPdfBranding(initial), false);
+
+  savePdfBranding({
+    editorName: '  Dana Levi  ',
+    companyName: '  Apex Safety Engineering  ',
+    phone: '  +972-50-123-4567  ',
+    email: '  dana@apex-safety.co.il  ',
+    logoDataUrl: 'data:image/png;base64,AAAA',
+  });
+
+  const loaded = loadPdfBranding();
+  assert.equal(loaded.editorName, 'Dana Levi');
+  assert.equal(loaded.companyName, 'Apex Safety Engineering');
+  assert.equal(loaded.phone, '+972-50-123-4567');
+  assert.equal(loaded.email, 'dana@apex-safety.co.il');
+  assert.equal(loaded.logoDataUrl, 'data:image/png;base64,AAAA');
+  assert.equal(hasPdfBranding(loaded), true);
+
+  const metaWithCompany = formatPdfBrandingMeta(loaded, 'Prepared by');
+  assert.equal(metaWithCompany.primaryLine, 'Apex Safety Engineering');
+  assert.equal(metaWithCompany.secondaryLine, 'Prepared by: Dana Levi');
+  assert.equal(
+    metaWithCompany.contactLine,
+    '+972-50-123-4567   ·   dana@apex-safety.co.il'
+  );
+  assert.equal(
+    metaWithCompany.footerLine,
+    'Apex Safety Engineering  ·  Prepared by: Dana Levi  ·  +972-50-123-4567  ·  dana@apex-safety.co.il'
+  );
+
+  const metaEditorOnly = formatPdfBrandingMeta(
+    {
+      editorName: 'Dana Levi',
+      companyName: '',
+      phone: '',
+      email: 'dana@apex-safety.co.il',
+    },
+    'Prepared by'
+  );
+  assert.equal(metaEditorOnly.primaryLine, 'Prepared by: Dana Levi');
+  assert.equal(metaEditorOnly.secondaryLine, '');
+  assert.equal(metaEditorOnly.contactLine, 'dana@apex-safety.co.il');
+});
+
 
 
 

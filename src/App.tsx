@@ -51,6 +51,8 @@ import {
   deleteTaskTemplate,
   deleteTrashItemPermanently,
   deriveTaskStatus,
+  duplicateFolder,
+  duplicateProject,
   duplicateTask,
   editAttachmentInTask,
   editSubTodoInTask,
@@ -70,6 +72,8 @@ import {
   moveTodoToTrash,
   moveUpdateToTrash,
   removeTagFromTask,
+  reorderFolders,
+  reorderProjects,
   reorderTodosInTask,
   rescheduleTaskDueDate,
   restoreTrashItem,
@@ -694,6 +698,78 @@ export default function App() {
         title: `${t.taskDuplicatedToast}: ${t.taskTypeLabel}`,
         message: res.duplicatedTask.title,
         targetNode: { type: 'task', id: res.duplicatedTask.id },
+      });
+    });
+  };
+
+  const handleReorderFolders = (sourceFolderId: string, targetFolderId: string) => {
+    commitWorkspace((prev) => reorderFolders(prev, sourceFolderId, targetFolderId));
+  };
+
+  const handleReorderProjects = (sourceProjectId: string, targetProjectId: string) => {
+    commitWorkspace((prev) => reorderProjects(prev, sourceProjectId, targetProjectId));
+  };
+
+  const handleDuplicateFolder = (folderId: string, openAfter = false) => {
+    const sourceFolder = workspace.folders.find((f) => f.id === folderId);
+    if (!sourceFolder) return;
+    const resolvedName = resolveLocalizedText(
+      sourceFolder.name,
+      sourceFolder.localizedName,
+      lang
+    );
+
+    commitWorkspace((prev) => {
+      const res = duplicateFolder(prev, folderId, {
+        resolvedName,
+        copySuffix: t.taskCopySuffix,
+      });
+      if (!res.duplicatedFolder) return prev;
+      if (openAfter) {
+        setSelectedNode({ type: 'folder', id: res.duplicatedFolder.id });
+      }
+      showToast(t.folderDuplicatedToast, res.duplicatedFolder.name, {
+        type: 'folder',
+        id: res.duplicatedFolder.id,
+      });
+      return appendNotification(res.state, {
+        category: 'change',
+        section: 'folder',
+        title: `${t.folderDuplicatedToast}: ${t.folderTypeLabel}`,
+        message: res.duplicatedFolder.name,
+        targetNode: { type: 'folder', id: res.duplicatedFolder.id },
+      });
+    });
+  };
+
+  const handleDuplicateProject = (projectId: string, openAfter = false) => {
+    const sourceProject = workspace.projects.find((p) => p.id === projectId);
+    if (!sourceProject) return;
+    const resolvedName = resolveLocalizedText(
+      sourceProject.name,
+      sourceProject.localizedName,
+      lang
+    );
+
+    commitWorkspace((prev) => {
+      const res = duplicateProject(prev, projectId, {
+        resolvedName,
+        copySuffix: t.taskCopySuffix,
+      });
+      if (!res.duplicatedProject) return prev;
+      if (openAfter) {
+        setSelectedNode({ type: 'project', id: res.duplicatedProject.id });
+      }
+      showToast(t.projectDuplicatedToast, res.duplicatedProject.name, {
+        type: 'project',
+        id: res.duplicatedProject.id,
+      });
+      return appendNotification(res.state, {
+        category: 'change',
+        section: 'project',
+        title: `${t.projectDuplicatedToast}: ${t.projectTypeLabel}`,
+        message: res.duplicatedProject.name,
+        targetNode: { type: 'project', id: res.duplicatedProject.id },
       });
     });
   };
@@ -1756,9 +1832,13 @@ export default function App() {
               onSelectNode={(node) => setSelectedNode(node)}
               onCreateFolder={handleCreateFolder}
               onUpdateFolder={handleUpdateFolder}
+              onDuplicateFolder={(folderId) => handleDuplicateFolder(folderId, false)}
+              onReorderFolders={handleReorderFolders}
               onDeleteFolder={handleDeleteFolder}
               onCreateProject={handleCreateProject}
               onUpdateProject={handleUpdateProject}
+              onDuplicateProject={(projectId) => handleDuplicateProject(projectId, false)}
+              onReorderProjects={handleReorderProjects}
               onDeleteProject={handleDeleteProject}
               onOpenNewTaskForProject={(folderId, projectId) =>
                 setNewTaskContext({ isOpen: true, folderId, projectId })
@@ -1811,9 +1891,19 @@ export default function App() {
                   }}
                   onCreateFolder={handleCreateFolder}
                   onUpdateFolder={handleUpdateFolder}
+                  onDuplicateFolder={(folderId) => {
+                    setIsMobileSidebarOpen(false);
+                    handleDuplicateFolder(folderId, false);
+                  }}
+                  onReorderFolders={handleReorderFolders}
                   onDeleteFolder={handleDeleteFolder}
                   onCreateProject={handleCreateProject}
                   onUpdateProject={handleUpdateProject}
+                  onDuplicateProject={(projectId) => {
+                    setIsMobileSidebarOpen(false);
+                    handleDuplicateProject(projectId, false);
+                  }}
+                  onReorderProjects={handleReorderProjects}
                   onDeleteProject={handleDeleteProject}
                   onOpenNewTaskForProject={(folderId, projectId) => {
                     setIsMobileSidebarOpen(false);
@@ -1941,9 +2031,12 @@ export default function App() {
               t={t}
               onSelectNode={setSelectedNode}
               onUpdateFolder={handleUpdateFolder}
+              onDuplicateFolder={(folderId) => handleDuplicateFolder(folderId, true)}
               onDeleteFolder={handleDeleteFolder}
               onCreateProject={handleCreateProject}
               onUpdateProject={handleUpdateProject}
+              onDuplicateProject={(projectId) => handleDuplicateProject(projectId, false)}
+              onReorderProjects={handleReorderProjects}
               onMoveProject={(projectId) =>
                 setMoveModalTarget({ type: 'project', projectId })
               }
@@ -1975,6 +2068,7 @@ export default function App() {
                   projectId: activeProject.id,
                 })
               }
+              onDuplicateProject={(projectId) => handleDuplicateProject(projectId, true)}
               onMoveProject={(projectId) =>
                 setMoveModalTarget({ type: 'project', projectId })
               }

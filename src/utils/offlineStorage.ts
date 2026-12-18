@@ -1,4 +1,4 @@
-import { LanguageCode, WorkspaceState } from '../types/task';
+import { LanguageCode, PdfBrandingProfile, WorkspaceState } from '../types/task';
 import { SEED_FOLDERS, SEED_PROJECTS, SEED_TASKS } from '../data/seedTasks';
 
 export const WORKSPACE_STORAGE_KEY = 'kinetix_workspace_offline_v3';
@@ -185,4 +185,49 @@ export function setSessionUnlocked(unlocked: boolean): void {
     // ignore
   }
 }
+
+export const PDF_BRANDING_STORAGE_KEY = 'masar_pdf_branding_v1';
+
+export const DEFAULT_PDF_BRANDING: PdfBrandingProfile = {
+  editorName: '',
+  companyName: '',
+  phone: '',
+  email: '',
+  logoDataUrl: '',
+};
+
+export function loadPdfBranding(): PdfBrandingProfile {
+  try {
+    const raw = window.localStorage.getItem(PDF_BRANDING_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PDF_BRANDING };
+    const parsed = JSON.parse(raw) as Partial<PdfBrandingProfile>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PDF_BRANDING };
+    return {
+      editorName: typeof parsed.editorName === 'string' ? parsed.editorName : '',
+      companyName: typeof parsed.companyName === 'string' ? parsed.companyName : '',
+      phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      logoDataUrl: typeof parsed.logoDataUrl === 'string' ? parsed.logoDataUrl : '',
+    };
+  } catch {
+    return { ...DEFAULT_PDF_BRANDING };
+  }
+}
+
+export function savePdfBranding(profile: PdfBrandingProfile): boolean {
+  try {
+    const cleaned: PdfBrandingProfile = {
+      editorName: (profile.editorName || '').trim(),
+      companyName: (profile.companyName || '').trim(),
+      phone: (profile.phone || '').trim(),
+      email: (profile.email || '').trim(),
+      logoDataUrl: profile.logoDataUrl || '',
+    };
+    window.localStorage.setItem(PDF_BRANDING_STORAGE_KEY, JSON.stringify(cleaned));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 
