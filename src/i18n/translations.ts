@@ -447,6 +447,38 @@ export interface TranslationDictionary {
   pdfPreparedByLabel: string;
   pdfPreviewLabel: string;
   toggleTaskEditSection: string;
+  moreActionsButton: string;
+  filtersToggleButton: string;
+  mobileNavLists: string;
+  mobileNavHome: string;
+  mobileNavCalendar: string;
+  mobileNavAlerts: string;
+  mobileNavSettings: string;
+  searchToggleButton: string;
+  dueTodayAndOverdueTitle: string;
+  allCaughtUpLabel: string;
+  takePhotoButton: string;
+  photoAutoCompressHint: string;
+  storageQuotaLabel: string;
+  storageWarningHint: string;
+  optimizePhotosButton: string;
+  optimizingPhotosLabel: string;
+  optimizePhotosResult: string;
+  optimizePhotosNoneNeeded: string;
+  lastBackupLabel: string;
+  neverBackedUpLabel: string;
+  unsavedChangesSinceBackup: string;
+  exportFullBackupButton: string;
+  exportLiteBackupButton: string;
+  shareBackupButton: string;
+  restorePreviewTitle: string;
+  restorePreviewMeta: string;
+  restoreMergeButton: string;
+  restoreReplaceButton: string;
+  restoreSafetyDownloadButton: string;
+  restoreMergeSuccess: string;
+  backupTypeFull: string;
+  backupTypeLite: string;
 }
 
 export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
@@ -885,6 +917,38 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     pdfPreparedByLabel: 'Editor',
     pdfPreviewLabel: 'PDF Header Preview',
     toggleTaskEditSection: 'Task Details & Settings',
+    moreActionsButton: 'More actions',
+    filtersToggleButton: 'Filters',
+    mobileNavLists: 'Lists',
+    mobileNavHome: 'Overview',
+    mobileNavCalendar: 'Calendar',
+    mobileNavAlerts: 'Alerts',
+    mobileNavSettings: 'Settings',
+    searchToggleButton: 'Search workspace',
+    dueTodayAndOverdueTitle: 'Attention Needed (Overdue & Due Today)',
+    allCaughtUpLabel: 'No overdue or due-today tasks.',
+    takePhotoButton: 'Take Photo',
+    photoAutoCompressHint: 'Photos are automatically compressed to save local storage space.',
+    storageQuotaLabel: 'Local Browser Storage',
+    storageWarningHint: 'Storage is getting full. Compress photos or export a backup.',
+    optimizePhotosButton: 'Compress Existing Photos',
+    optimizingPhotosLabel: 'Optimizing...',
+    optimizePhotosResult: 'Optimized photos and reclaimed space.',
+    optimizePhotosNoneNeeded: 'All photos are already optimized.',
+    lastBackupLabel: 'Last Manual Backup',
+    neverBackedUpLabel: 'Not backed up yet',
+    unsavedChangesSinceBackup: 'changes since last backup',
+    exportFullBackupButton: 'Full Backup (With Photos)',
+    exportLiteBackupButton: 'Lite Backup (Text Only)',
+    shareBackupButton: 'Share Backup File',
+    restorePreviewTitle: 'Review Backup Before Restoring',
+    restorePreviewMeta: 'Choose Merge to safely combine with current tasks, or Replace to overwrite everything.',
+    restoreMergeButton: 'Merge Into Workspace',
+    restoreReplaceButton: 'Replace Workspace',
+    restoreSafetyDownloadButton: 'Download Current First',
+    restoreMergeSuccess: 'Backup merged safely into your workspace.',
+    backupTypeFull: 'Full',
+    backupTypeLite: 'Lite',
   },
   ar: {
     appName: 'متتبع المهام',
@@ -1321,6 +1385,38 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     pdfPreparedByLabel: 'المحرر',
     pdfPreviewLabel: 'معاينة ترويسة PDF',
     toggleTaskEditSection: 'تفاصيل وإعدادات المهمة',
+    moreActionsButton: 'المزيد من الإجراءات',
+    filtersToggleButton: 'تصفية',
+    mobileNavLists: 'القوائم',
+    mobileNavHome: 'الرئيسية',
+    mobileNavCalendar: 'التقويم',
+    mobileNavAlerts: 'التنبيهات',
+    mobileNavSettings: 'الإعدادات',
+    searchToggleButton: 'بحث في مساحة العمل',
+    dueTodayAndOverdueTitle: 'يتطلب الانتباه (متأخرة ومستحقة اليوم)',
+    allCaughtUpLabel: 'لا توجد مهام متأخرة أو مستحقة اليوم.',
+    takePhotoButton: 'التقاط صورة',
+    photoAutoCompressHint: 'يتم ضغط الصور تلقائياً لتوفير مساحة التخزين المحلي.',
+    storageQuotaLabel: 'سعة التخزين المحلي في المتصفح',
+    storageWarningHint: 'المساحة تقترب من الامتلاء. اضغط الصور أو صدّر نسخة احتياطية.',
+    optimizePhotosButton: 'ضغط الصور الحالية',
+    optimizingPhotosLabel: 'جارٍ الضغط...',
+    optimizePhotosResult: 'تم ضغط الصور وتوفير مساحة بنجاح.',
+    optimizePhotosNoneNeeded: 'جميع الصور محسّنة ومضغوطة بالفعل.',
+    lastBackupLabel: 'آخر نسخة احتياطية يدوية',
+    neverBackedUpLabel: 'لم يتم النسخ بعد',
+    unsavedChangesSinceBackup: 'تغييرات منذ آخر نسخة',
+    exportFullBackupButton: 'نسخة كاملة (مع الصور)',
+    exportLiteBackupButton: 'نسخة خفيفة (نصوص فقط)',
+    shareBackupButton: 'مشاركة ملف النسخة',
+    restorePreviewTitle: 'مراجعة النسخة الاحتياطية قبل الاستعادة',
+    restorePreviewMeta: 'اختر الدمج لإضافة البيانات بأمان، أو الاستبدال لاستبدال مساحة العمل بالكامل.',
+    restoreMergeButton: 'دمج مع الحالي',
+    restoreReplaceButton: 'استبدال الكل',
+    restoreSafetyDownloadButton: 'حفظ الحالي أولاً',
+    restoreMergeSuccess: 'تم دمج النسخة الاحتياطية بنجاح.',
+    backupTypeFull: 'كاملة',
+    backupTypeLite: 'خفيفة',
   },
   he: {
     appName: 'מעקב משימות Task Tracker',
@@ -1757,6 +1853,38 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     pdfPreparedByLabel: 'עורך',
     pdfPreviewLabel: 'תצוגה מקדימה לכותרת PDF',
     toggleTaskEditSection: 'פרטי והגדרות משימה',
+    moreActionsButton: 'פעולות נוספות',
+    filtersToggleButton: 'סינון',
+    mobileNavLists: 'רשימות',
+    mobileNavHome: 'סקירה',
+    mobileNavCalendar: 'יומן',
+    mobileNavAlerts: 'התראות',
+    mobileNavSettings: 'הגדרות',
+    searchToggleButton: 'חיפוש בסביבת העבודה',
+    dueTodayAndOverdueTitle: 'דורש תשומת לב (באיחור ולהיום)',
+    allCaughtUpLabel: 'אין משימות באיחור או להיום.',
+    takePhotoButton: 'צלם תמונה',
+    photoAutoCompressHint: 'תמונות נדחסות אוטומטית כדי לחסוך מקום באחסון המקומי.',
+    storageQuotaLabel: 'אחסון מקומי בדפדפן',
+    storageWarningHint: 'האחסון מתמלא. מומלץ לדחוס תמונות או לייצא גיבוי.',
+    optimizePhotosButton: 'דחוס תמונות קיימות',
+    optimizingPhotosLabel: 'דוחס תמונות...',
+    optimizePhotosResult: 'התמונות נדחסו ונחסך מקום באחסון.',
+    optimizePhotosNoneNeeded: 'כל התמונות כבר מותאמות ודחוסות.',
+    lastBackupLabel: 'גיבוי ידני אחרון',
+    neverBackedUpLabel: 'טרם בוצע גיבוי',
+    unsavedChangesSinceBackup: 'שינויים מאז הגיבוי האחרון',
+    exportFullBackupButton: 'גיבוי מלא (כולל תמונות)',
+    exportLiteBackupButton: 'גיבוי קל (טקסט בלבד)',
+    shareBackupButton: 'שתף קובץ גיבוי',
+    restorePreviewTitle: 'בדיקת גיבוי לפני שחזור',
+    restorePreviewMeta: 'בחר מיזוג כדי לשלב בבטחה עם המשימות הקיימות, או החלפה להחלפת כל הנתונים.',
+    restoreMergeButton: 'מזג לסביבת העבודה',
+    restoreReplaceButton: 'החלף את כל הנתונים',
+    restoreSafetyDownloadButton: 'גבה מצב נוכחי קודם',
+    restoreMergeSuccess: 'הגיבוי מוזג בהצלחה לתוך סביבת העבודה.',
+    backupTypeFull: 'מלא',
+    backupTypeLite: 'קל',
   },
 };
 

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowUpDown,
   BarChart3,
   CheckSquare,
@@ -99,6 +100,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       return aName.localeCompare(bName);
     });
   }, [projects, tasks, projectSort, lang]);
+
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
+  const urgentTasks = useMemo(() => {
+    return tasks
+      .filter((tsk) => tsk.status !== 'completed' && Boolean(tsk.dueDate) && tsk.dueDate <= todayStr)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(0, 5);
+  }, [tasks, todayStr]);
 
   const recentUpdates = tasks
     .flatMap((tsk) =>
@@ -200,6 +210,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
       </section>
+
+      {/* Attention Needed: Overdue & Due Today Quick Triage Strip */}
+      {urgentTasks.length > 0 && (
+        <section
+          data-testid="dashboard-urgent-tasks-section"
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span>{t.dueTodayAndOverdueTitle}</span>
+            </h2>
+            <span className="text-xs font-mono tabular-nums font-semibold text-rose-600 dark:text-rose-400">
+              {urgentTasks.length}
+            </span>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {urgentTasks.map((tsk) => {
+              const title = resolveLocalizedText(tsk.title, tsk.localizedTitle, lang);
+              const isOverdue = tsk.dueDate < todayStr;
+              const prog = calculateTaskProgress(tsk);
+              return (
+                <button
+                  key={tsk.id}
+                  type="button"
+                  onClick={() => onSelectNode({ type: 'task', id: tsk.id })}
+                  className="w-full py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-3 text-start hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg px-2 -mx-2 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {title}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
+                      <span
+                        className={
+                          isOverdue
+                            ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                            : 'text-amber-600 dark:text-amber-400 font-semibold'
+                        }
+                      >
+                        {isOverdue ? t.filterOverdue : t.filterDueToday}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{tsk.dueDate}</span>
+                      {tsk.dueTime && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{tsk.dueTime}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <PriorityBadge priority={tsk.priority} t={t} size="xs" />
+                    <span className="text-xs font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-300 w-9 text-end">
+                      {prog}%
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Pinned / Starred Tasks & Groups Section */}
       {(pinnedProjects.length > 0 || pinnedTasks.length > 0) && (

@@ -109,6 +109,7 @@ import {
   preloadGoogleIdentityScript,
   uploadOrOverwriteBackupInDriveFolder,
 } from './utils/googleDriveBackup';
+import { incrementEditsSinceBackup } from './utils/backupTools';
 import { SidebarTree } from './components/SidebarTree';
 import { FolderDetailView } from './components/FolderDetailView';
 import { ProjectDetailView } from './components/ProjectDetailView';
@@ -154,9 +155,11 @@ export default function App() {
   const [isDarkMode, setIsDarkModeState] = useState<boolean>(() => loadSavedTheme());
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => isSessionUnlocked());
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [newTaskContext, setNewTaskContext] = useState<{
     isOpen: boolean;
@@ -292,6 +295,9 @@ export default function App() {
       });
       const nextMeta = saveWorkspaceToLocalStorage(withReminders, syncMeta);
       setSyncMeta(nextMeta);
+
+      // Track edits since last manual backup for backup health indicator
+      incrementEditsSinceBackup();
 
       // Automatically overwrite the single file (`masar_workspace_autosave.json`) in the chosen local folder
       const currentFolderMeta = loadLocalFolderMeta();
@@ -1641,8 +1647,8 @@ export default function App() {
       dir={isRtl ? 'rtl' : 'ltr'}
       className="h-dvh w-full max-w-[100vw] overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
     >
-      {/* CLEAN MODERN TOP HEADER WITH GLOBAL SEARCH, NOTIFICATIONS, TRASH & SETTINGS */}
-      <header className="shrink-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2.5 py-1.5 sm:py-0 sm:px-4 xl:px-6 sm:h-12 xl:h-14 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-1.5 gap-y-1.5 sm:gap-2.5 w-full max-w-[100vw]">
+      {/* CLEAN MODERN TOP HEADER WITH COLLAPSIBLE MOBILE SEARCH, LOCK & NEW TASK */}
+      <header className="shrink-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-4 xl:px-6 min-h-12 xl:h-14 py-1.5 sm:py-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-1.5 gap-y-1.5 sm:gap-2.5 w-full max-w-[100vw]">
         {/* Left / Start: Mobile menu button + App Brand */}
         <div className="order-1 flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
           <button
@@ -1651,16 +1657,16 @@ export default function App() {
             onClick={() => setIsMobileSidebarOpen(true)}
             aria-label={t.openMenu}
             title={t.openMenu}
-            className="lg:hidden h-8 w-8 shrink-0 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+            className="lg:hidden h-9 w-9 shrink-0 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
           >
-            <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+            <Menu className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
           </button>
 
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setSelectedNode({ type: 'dashboard' })}
-              className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate max-w-[140px] xs:max-w-[190px] sm:max-w-none cursor-pointer font-display hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+              className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate max-w-[155px] xs:max-w-[200px] sm:max-w-none cursor-pointer font-display hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
             >
               {t.appName}
             </button>
@@ -1685,14 +1691,17 @@ export default function App() {
           </span>
         </div>
 
-        {/* Center (Row 2 on <640px mobile, Center on >=640px): Global Workspace Search Bar */}
+        {/* Center: Always visible on >=640px, expandable on mobile (<640px) */}
         <div
           ref={searchContainerRef}
-          className="order-3 w-full sm:order-2 sm:w-auto sm:flex-1 sm:max-w-md sm:mx-auto relative min-w-0"
+          className={`${
+            isMobileSearchOpen ? 'block' : 'hidden sm:block'
+          } order-3 w-full sm:order-2 sm:w-auto sm:flex-1 sm:max-w-md sm:mx-auto relative min-w-0`}
         >
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="search"
               value={globalSearchQuery}
               onFocus={() => setIsSearchOpen(true)}
@@ -1702,17 +1711,18 @@ export default function App() {
               }}
               placeholder={t.globalSearchPlaceholder}
               aria-label={t.globalSearchPlaceholder}
-              className="w-full h-8 xl:h-9 ps-9 pe-8 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 transition-colors"
+              className="w-full h-9 ps-9 pe-8 text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 focus:bg-white dark:focus:bg-slate-900 transition-colors"
             />
-            {globalSearchQuery && (
+            {(globalSearchQuery || isMobileSearchOpen) && (
               <button
                 type="button"
                 onClick={() => {
                   setGlobalSearchQuery('');
                   setIsSearchOpen(false);
+                  setIsMobileSearchOpen(false);
                 }}
                 aria-label={t.cancel}
-                className="absolute end-2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="absolute end-2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1734,6 +1744,7 @@ export default function App() {
                     onClick={() => {
                       setSelectedNode(res.node);
                       setIsSearchOpen(false);
+                      setIsMobileSearchOpen(false);
                       setGlobalSearchQuery('');
                     }}
                     className="w-full px-3.5 py-2.5 text-start hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-start gap-2.5 transition-colors cursor-pointer"
@@ -1778,8 +1789,35 @@ export default function App() {
           )}
         </div>
 
-        {/* Right / End: Lock + New Task (icon-only on mobile & tablet, full label on xl+) */}
+        {/* Right / End: Mobile Search Toggle + Lock + New Task */}
         <div className="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Mobile Search Toggle (< 640px) */}
+          <button
+            type="button"
+            data-testid="mobile-search-toggle-btn"
+            onClick={() => {
+              setIsMobileSearchOpen((prev) => {
+                const next = !prev;
+                if (next) {
+                  window.setTimeout(() => searchInputRef.current?.focus(), 20);
+                } else {
+                  setGlobalSearchQuery('');
+                  setIsSearchOpen(false);
+                }
+                return next;
+              });
+            }}
+            aria-label={t.searchToggleButton}
+            title={t.searchToggleButton}
+            className={`sm:hidden h-9 w-9 rounded-lg border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+              isMobileSearchOpen
+                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            <Search className="w-4 h-4 shrink-0" />
+          </button>
+
           {/* Lock App Button */}
           <button
             type="button"
@@ -1787,9 +1825,9 @@ export default function App() {
             onClick={handleLockApp}
             aria-label={t.lockAppButton}
             title={t.lockAppButton}
-            className="h-8 w-8 xl:h-9 xl:w-auto xl:px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer"
+            className="h-9 w-9 xl:w-auto xl:px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer"
           >
-            <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <Lock className="w-4 h-4 shrink-0" />
             <span className="hidden xl:inline">{t.lockAppButton}</span>
           </button>
 
@@ -1806,7 +1844,7 @@ export default function App() {
             }
             aria-label={t.newTaskButton}
             title={t.newTaskButton}
-            className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-9 w-9 xl:w-auto xl:px-3.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4 shrink-0" />
             <span className="hidden xl:inline">{t.newTaskButton}</span>
@@ -2177,7 +2215,7 @@ export default function App() {
       {/* MOBILE & TABLET FIXED BOTTOM THUMB-ZONE NAVIGATION BAR (< 1024px) */}
       <nav
         aria-label={t.sidebarTitle}
-        className="lg:hidden shrink-0 z-40 h-15 w-full max-w-[100vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center px-1"
+        className="lg:hidden shrink-0 z-40 h-14 w-full max-w-[100vw] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center px-1"
       >
         <button
           type="button"
@@ -2186,21 +2224,21 @@ export default function App() {
             setIsMobileSidebarOpen(false);
             setSelectedNode({ type: 'dashboard' });
           }}
-          className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
             selectedNode.type === 'dashboard' && !isMobileSidebarOpen
               ? 'text-blue-600 dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <BarChart3 className="w-5 h-5" />
-          <span className="text-[10px] mt-1 truncate max-w-[64px]">{t.navDashboard}</span>
+          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavHome}</span>
         </button>
 
         <button
           type="button"
           data-testid="mobile-nav-workspace"
           onClick={() => setIsMobileSidebarOpen((v) => !v)}
-          className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
             isMobileSidebarOpen ||
             selectedNode.type === 'folder' ||
             selectedNode.type === 'project' ||
@@ -2210,7 +2248,7 @@ export default function App() {
           }`}
         >
           <FolderKanban className="w-5 h-5" />
-          <span className="text-[10px] mt-1 truncate max-w-[64px]">{t.navWorkspace}</span>
+          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavLists}</span>
         </button>
 
         <button
@@ -2224,7 +2262,7 @@ export default function App() {
               projectId: activeProject?.id || activeTask?.projectId,
             });
           }}
-          className="flex flex-col items-center justify-center min-h-[48px] rounded-xl text-blue-600 dark:text-blue-400 font-semibold cursor-pointer"
+          className="flex flex-col items-center justify-center min-h-[44px] rounded-xl text-blue-600 dark:text-blue-400 font-semibold cursor-pointer"
         >
           <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
             <Plus className="w-4 h-4" />
@@ -2239,17 +2277,21 @@ export default function App() {
             setIsMobileSidebarOpen(false);
             setSelectedNode({ type: 'notifications' });
           }}
-          className={`relative flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors cursor-pointer ${
+          className={`relative flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
             selectedNode.type === 'notifications' && !isMobileSidebarOpen
               ? 'text-blue-600 dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Bell className="w-5 h-5" />
-          {unreadNotificationsCount > 0 && (
-            <span className="absolute top-1.5 end-3 w-2 h-2 rounded-full bg-blue-600" />
-          )}
-          <span className="text-[10px] mt-1 truncate max-w-[64px]">{t.notificationsNav}</span>
+          <div className="relative">
+            <Bell className="w-5 h-5" />
+            {unreadNotificationsCount > 0 && (
+              <span className="absolute -top-1 -end-2 min-w-[16px] h-4 px-1 rounded-md bg-blue-600 text-white font-mono tabular-nums text-[9px] font-bold flex items-center justify-center">
+                {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+              </span>
+            )}
+          </div>
+          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavAlerts}</span>
         </button>
 
         <button
@@ -2259,14 +2301,14 @@ export default function App() {
             setIsMobileSidebarOpen(false);
             setSelectedNode({ type: 'settings' });
           }}
-          className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
             selectedNode.type === 'settings' && !isMobileSidebarOpen
               ? 'text-blue-600 dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <Settings className="w-5 h-5" />
-          <span className="text-[10px] mt-1 truncate max-w-[64px]">{t.navSettings}</span>
+          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavSettings}</span>
         </button>
       </nav>
 

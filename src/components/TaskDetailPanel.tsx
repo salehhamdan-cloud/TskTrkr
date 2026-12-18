@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   BookmarkPlus,
   Calendar,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -55,7 +56,9 @@ import {
   formatFileSize,
   resolveFilePreviewKind,
 } from '../utils/taskLogic';
+import { readAndCompressFileForUpload } from '../utils/backupTools';
 import { exportTaskToPdf } from '../utils/pdfExport';
+import { ActionMenu, ActionMenuItem } from './ActionMenu';
 import { PhotoAnnotationModal } from './PhotoAnnotationModal';
 import { PriorityBadge } from './PriorityBadge';
 
@@ -314,6 +317,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [editingAttId, setEditingAttId] = useState<string | null>(null);
   const [editAttName, setEditAttName] = useState('');
   const [editAttCaption, setEditAttCaption] = useState('');
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -375,27 +379,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   ) => {
     if (!files || files.length === 0) return;
     const fileArray = Array.from(files);
-    const results: Omit<TaskAttachment, 'id' | 'addedAt'>[] = [];
-    let completed = 0;
-
-    fileArray.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const resultUrl = typeof reader.result === 'string' ? reader.result : '';
-        results.push({
+    void Promise.all(
+      fileArray.map(async (file) => {
+        const processed = await readAndCompressFileForUpload(file);
+        return {
           name: file.name,
-          type: 'photo',
-          mimeType: file.type || 'image/jpeg',
-          sizeBytes: file.size,
-          url: resultUrl,
+          type: 'photo' as const,
+          mimeType: processed.mimeType || 'image/jpeg',
+          sizeBytes: processed.sizeBytes,
+          url: processed.dataUrl,
           caption: file.name,
-        });
-        completed += 1;
-        if (completed === fileArray.length) {
-          onDone(results);
-        }
-      };
-      reader.readAsDataURL(file);
+        };
+      })
+    ).then((items) => {
+      onDone(items.filter((it) => Boolean(it.url)));
     });
   };
 
@@ -482,22 +479,26 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
     const captionToUse = attachmentCaption.trim();
-    Array.from(files).forEach((file) => {
-      const isImage = forcedType === 'photo' || file.type.startsWith('image/');
-      const reader = new FileReader();
-      reader.onload = () => {
-        const resultUrl = typeof reader.result === 'string' ? reader.result : '';
+    const fileArray = Array.from(files);
+
+    void Promise.all(
+      fileArray.map(async (file) => {
+        const isImage = forcedType === 'photo' || file.type.startsWith('image/');
+        const processed = await readAndCompressFileForUpload(file);
+        if (!processed.dataUrl) return;
         onAddAttachment(task.id, {
           name: file.name,
           type: isImage ? 'photo' : 'file',
-          mimeType: file.type || (isImage ? 'image/jpeg' : 'application/octet-stream'),
-          sizeBytes: file.size,
-          url: resultUrl,
+          mimeType:
+            processed.mimeType ||
+            (isImage ? 'image/jpeg' : 'application/octet-stream'),
+          sizeBytes: processed.sizeBytes,
+          url: processed.dataUrl,
           caption: captionToUse || file.name,
         });
-      };
-      reader.readAsDataURL(file);
-    });
+      })
+    );
+
     setAttachmentCaption('');
     setIsAttachmentsCollapsed(false);
     setActiveAddModal(null);
@@ -753,79 +754,17 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-                {onTogglePinTask && (
-                  <button
-                    type="button"
-                    data-testid="pin-task-btn"
-                    onClick={() => onTogglePinTask(task.id)}
-                    aria-label={task.pinned ? t.unpinItemButton : t.pinItemButton}
-                    title={task.pinned ? t.unpinItemButton : t.pinItemButton}
-                    className={`h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      task.pinned
-                        ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Pin className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden xl:inline">
-                      {task.pinned ? t.unpinItemButton : t.pinItemButton}
-                    </span>
-                  </button>
-                )}
-                {onSaveTaskAsTemplate && (
-                  <button
-                    type="button"
-                    data-testid="save-task-template-btn"
-                    onClick={() => {
-                      onSaveTaskAsTemplate(task);
-                      setTemplateToast(t.templateSavedToast);
-                      setTimeout(() => setTemplateToast(null), 2600);
-                    }}
-                    aria-label={t.saveAsTemplateButton}
-                    title={t.saveAsTemplateButton}
-                    className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-violet-200 dark:border-violet-800/70 bg-violet-50/70 dark:bg-violet-950/40 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-100/80 dark:hover:bg-violet-900/50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden xl:inline">{t.saveAsTemplateButton}</span>
-                  </button>
-                )}
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => exportTaskToPdf(task, lang, t)}
                   aria-label={t.exportPdfButton}
                   title={t.exportPdfButton}
-                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="h-9 px-2.5 sm:px-3 rounded-lg border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <FileDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="hidden xl:inline">{t.exportPdfButton}</span>
+                  <span className="hidden sm:inline">{t.exportPdfButton}</span>
                 </button>
-                {onDuplicateTask && (
-                  <button
-                    type="button"
-                    data-testid="duplicate-task-header-btn"
-                    onClick={() => onDuplicateTask(task.id)}
-                    aria-label={t.duplicateTaskButton}
-                    title={t.duplicateTaskButton}
-                    className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span className="hidden xl:inline">{t.duplicateTaskButton}</span>
-                  </button>
-                )}
-                {onMoveTask && (
-                  <button
-                    type="button"
-                    data-testid="move-task-header-btn"
-                    onClick={() => onMoveTask(task.id)}
-                    aria-label={t.moveTaskButton}
-                    title={t.moveTaskButton}
-                    className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span className="hidden xl:inline">{t.moveTaskButton}</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -835,21 +774,69 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   }}
                   aria-label={t.editTask}
                   title={t.edit}
-                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="h-9 px-2.5 sm:px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xl:inline">{t.edit}</span>
+                  <span className="hidden sm:inline">{t.edit}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteTask(task.id)}
-                  aria-label={t.deleteTask}
-                  title={t.delete}
-                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xl:inline">{t.delete}</span>
-                </button>
+                <ActionMenu
+                  ariaLabel={t.moreActionsButton}
+                  triggerTestId="task-header-more-btn"
+                  variant="bordered"
+                  size="md"
+                  items={(() => {
+                    const menuItems: ActionMenuItem[] = [];
+                    if (onTogglePinTask) {
+                      menuItems.push({
+                        id: 'pin',
+                        label: task.pinned ? t.unpinItemButton : t.pinItemButton,
+                        icon: <Pin className="w-3.5 h-3.5" />,
+                        testId: 'pin-task-btn',
+                        onClick: () => onTogglePinTask(task.id),
+                      });
+                    }
+                    if (onSaveTaskAsTemplate) {
+                      menuItems.push({
+                        id: 'template',
+                        label: t.saveAsTemplateButton,
+                        icon: <BookmarkPlus className="w-3.5 h-3.5" />,
+                        testId: 'save-task-template-btn',
+                        onClick: () => {
+                          onSaveTaskAsTemplate(task);
+                          setTemplateToast(t.templateSavedToast);
+                          setTimeout(() => setTemplateToast(null), 2600);
+                        },
+                      });
+                    }
+                    if (onDuplicateTask) {
+                      menuItems.push({
+                        id: 'duplicate',
+                        label: t.duplicateTaskButton,
+                        icon: <Copy className="w-3.5 h-3.5" />,
+                        testId: 'duplicate-task-header-btn',
+                        onClick: () => onDuplicateTask(task.id),
+                      });
+                    }
+                    if (onMoveTask) {
+                      menuItems.push({
+                        id: 'move',
+                        label: t.moveTaskButton,
+                        icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                        testId: 'move-task-header-btn',
+                        onClick: () => onMoveTask(task.id),
+                      });
+                    }
+                    menuItems.push({
+                      id: 'delete',
+                      label: t.deleteTask,
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      danger: true,
+                      dividerBefore: menuItems.length > 0,
+                      onClick: () => onDeleteTask(task.id),
+                    });
+                    return menuItems;
+                  })()}
+                />
               </div>
             </div>
           )}
@@ -2609,6 +2596,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
 
               <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => handleFileUpload(e, 'photo')}
+                className="hidden"
+              />
+              <input
                 ref={photoInputRef}
                 type="file"
                 accept="image/*"
@@ -2624,24 +2619,40 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 className="hidden"
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-2.5">
                 <button
                   type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  className="h-11 px-4 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+                  data-testid="take-photo-camera-btn"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="w-full h-11 px-4 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <ImageIcon className="w-4 h-4" />
-                  <span>{t.uploadPhotoButton}</span>
+                  <Camera className="w-4 h-4" />
+                  <span>{t.takePhotoButton}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-11 px-4 bg-indigo-50 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>{t.attachFileButton}</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="h-11 px-4 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span>{t.uploadPhotoButton}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-11 px-4 bg-indigo-50 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>{t.attachFileButton}</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {t.photoAutoCompressHint}
+                </p>
               </div>
 
               <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">

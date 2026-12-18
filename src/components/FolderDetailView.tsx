@@ -32,6 +32,7 @@ import {
 } from '../i18n/translations';
 import { calculateTaskProgress } from '../utils/taskLogic';
 import { exportFolderToPdf, exportTasksToExcelCsv } from '../utils/pdfExport';
+import { ActionMenu, ActionMenuItem } from './ActionMenu';
 
 interface FolderDetailViewProps {
   folder: FolderItem;
@@ -80,7 +81,8 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
   const [isEditingFolder, setIsEditingFolder] = useState(false);
   const [folderNameDraft, setFolderNameDraft] = useState(folderDisplayName);
 
-  // Create new project state
+  // Create new project state (collapsed by default behind header CTA)
+  const [isAddingProject, setIsAddingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectDesc, setNewProjectDesc] = useState('');
 
@@ -179,6 +181,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
     onCreateProject(folder.id, newProjectName.trim(), newProjectDesc.trim());
     setNewProjectName('');
     setNewProjectDesc('');
+    setIsAddingProject(false);
   };
 
   const handleSaveProjectEdit = (projectId: string) => {
@@ -235,72 +238,76 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="toggle-add-project-form-btn"
+                onClick={() => setIsAddingProject((v) => !v)}
+                aria-label={t.addProject}
+                title={t.addProject}
+                className="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.addProject}</span>
+              </button>
               <button
                 type="button"
                 data-testid="export-folder-pdf-btn"
                 onClick={() => exportFolderToPdf(folder, projects, folderTasks, lang, t)}
                 aria-label={t.exportFolderPdfButton}
                 title={t.exportFolderPdfButton}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/40 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="h-9 w-9 sm:w-auto sm:px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.exportFolderPdfButton}</span>
+                <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="hidden sm:inline">{t.exportFolderPdfButton}</span>
               </button>
-              <button
-                type="button"
-                data-testid="export-folder-csv-btn"
-                onClick={() =>
-                  exportTasksToExcelCsv(
-                    folderTasks,
-                    projects,
-                    [folder],
-                    `folder_${folder.id}_tasks.csv`
-                  )
-                }
-                aria-label={t.exportExcelCsvButton}
-                title={t.exportExcelCsvButton}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.exportExcelCsvButton}</span>
-              </button>
-              {onDuplicateFolder && (
-                <button
-                  type="button"
-                  data-testid="duplicate-folder-header-btn"
-                  onClick={() => onDuplicateFolder(folder.id)}
-                  aria-label={t.duplicateFolderButton}
-                  title={t.duplicateFolderButton}
-                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="hidden xl:inline">{t.duplicateFolderButton}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setFolderNameDraft(folderDisplayName);
-                  setIsEditingFolder(true);
-                }}
-                aria-label={t.editFolder}
-                title={t.edit}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.edit}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteFolder(folder.id)}
-                aria-label={t.deleteFolder}
-                title={t.delete}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.delete}</span>
-              </button>
+              <ActionMenu
+                ariaLabel={t.moreActionsButton}
+                triggerTestId="folder-header-more-btn"
+                items={[
+                  {
+                    id: 'csv',
+                    label: t.exportExcelCsvButton,
+                    icon: <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
+                    testId: 'export-folder-csv-btn',
+                    onClick: () =>
+                      exportTasksToExcelCsv(
+                        folderTasks,
+                        projects,
+                        [folder],
+                        `folder_${folder.id}_tasks.csv`
+                      ),
+                  },
+                  ...(onDuplicateFolder
+                    ? [
+                        {
+                          id: 'duplicate',
+                          label: t.duplicateFolderButton,
+                          icon: <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+                          testId: 'duplicate-folder-header-btn',
+                          onClick: () => onDuplicateFolder(folder.id),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'edit',
+                    label: t.editFolder,
+                    icon: <Pencil className="w-3.5 h-3.5 text-slate-500" />,
+                    onClick: () => {
+                      setFolderNameDraft(folderDisplayName);
+                      setIsEditingFolder(true);
+                    },
+                  },
+                  {
+                    id: 'delete',
+                    label: t.deleteFolder,
+                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                    danger: true,
+                    dividerBefore: true,
+                    onClick: () => onDeleteFolder(folder.id),
+                  },
+                ]}
+              />
             </div>
           </div>
         )}
@@ -315,7 +322,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
               {folderAvgProgress}%
             </span>
           </div>
-          <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+          <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
             <div
               className="h-full bg-blue-600 dark:bg-blue-500 origin-left rtl:origin-right transition-transform duration-150"
               style={{ transform: `scaleX(${folderAvgProgress / 100})` }}
@@ -324,42 +331,63 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
         </div>
       </div>
 
-      {/* Add New Project / Group Form */}
-      <form
-        onSubmit={handleAddProject}
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3"
-      >
-        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-          {t.addProject}
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            value={newProjectName}
-            onChange={(e) => setNewProjectName(e.target.value)}
-            placeholder={t.projectNamePlaceholder}
-            aria-label={t.projectNamePlaceholder}
-            className="h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-          />
-          <input
-            type="text"
-            value={newProjectDesc}
-            onChange={(e) => setNewProjectDesc(e.target.value)}
-            placeholder={t.projectDescPlaceholder}
-            aria-label={t.projectDescPlaceholder}
-            className="h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-          />
-        </div>
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="h-10 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t.addProject}</span>
-          </button>
-        </div>
-      </form>
+      {/* Collapsible Add New Project / Group Form */}
+      {isAddingProject && (
+        <form
+          onSubmit={handleAddProject}
+          data-testid="folder-add-project-form"
+          className="bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800/70 rounded-2xl p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {t.addProject}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setIsAddingProject(false)}
+              aria-label={t.cancel}
+              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              value={newProjectName}
+              onChange={(e) => setNewProjectName(e.target.value)}
+              placeholder={t.projectNamePlaceholder}
+              aria-label={t.projectNamePlaceholder}
+              autoFocus
+              className="h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            />
+            <input
+              type="text"
+              value={newProjectDesc}
+              onChange={(e) => setNewProjectDesc(e.target.value)}
+              placeholder={t.projectDescPlaceholder}
+              aria-label={t.projectDescPlaceholder}
+              className="h-10 px-3 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsAddingProject(false)}
+              className="h-9 px-3 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+            >
+              {t.cancel}
+            </button>
+            <button
+              type="submit"
+              className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{t.addProject}</span>
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Projects List in this Folder */}
       <div className="space-y-3">
@@ -630,100 +658,90 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {canReorderProjects && onReorderProjects && (
-                          <>
-                            <button
-                              type="button"
-                              data-testid={`move-project-up-btn-${proj.id}`}
-                              disabled={!canMoveUp}
-                              onClick={() => {
-                                if (prevSibling) {
-                                  onReorderProjects(proj.id, prevSibling.id);
+                        {proj.pinned && (
+                          <Pin className="w-3.5 h-3.5 text-amber-500 shrink-0 me-0.5" aria-hidden="true" />
+                        )}
+                        <ActionMenu
+                          size="sm"
+                          variant="ghost"
+                          ariaLabel={`${t.moreActionsButton} ${projName}`}
+                          triggerTestId={`project-card-more-btn-${proj.id}`}
+                          items={(() => {
+                            const menuItems: ActionMenuItem[] = [];
+                            if (canReorderProjects && onReorderProjects) {
+                              menuItems.push(
+                                {
+                                  id: 'move-up',
+                                  label: t.moveItemUp,
+                                  icon: <ArrowUp className="w-3.5 h-3.5 text-slate-500" />,
+                                  disabled: !canMoveUp,
+                                  testId: `move-project-up-btn-${proj.id}`,
+                                  onClick: () => {
+                                    if (prevSibling) onReorderProjects(proj.id, prevSibling.id);
+                                  },
+                                },
+                                {
+                                  id: 'move-down',
+                                  label: t.moveItemDown,
+                                  icon: <ArrowDown className="w-3.5 h-3.5 text-slate-500" />,
+                                  disabled: !canMoveDown,
+                                  testId: `move-project-down-btn-${proj.id}`,
+                                  onClick: () => {
+                                    if (nextSibling) onReorderProjects(proj.id, nextSibling.id);
+                                  },
                                 }
-                              }}
-                              title={t.moveItemUp}
-                              aria-label={`${t.moveItemUp} ${projName}`}
-                              className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              data-testid={`move-project-down-btn-${proj.id}`}
-                              disabled={!canMoveDown}
-                              onClick={() => {
-                                if (nextSibling) {
-                                  onReorderProjects(proj.id, nextSibling.id);
-                                }
-                              }}
-                              title={t.moveItemDown}
-                              aria-label={`${t.moveItemDown} ${projName}`}
-                              className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                        {onTogglePinProject && (
-                          <button
-                            type="button"
-                            data-testid={`pin-project-btn-${proj.id}`}
-                            onClick={() => onTogglePinProject(proj.id)}
-                            title={proj.pinned ? t.unpinItemButton : t.pinItemButton}
-                            aria-label={proj.pinned ? t.unpinItemButton : t.pinItemButton}
-                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                              proj.pinned
-                                ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
-                                : 'text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <Pin className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onDuplicateProject && (
-                          <button
-                            type="button"
-                            data-testid={`duplicate-project-btn-${proj.id}`}
-                            onClick={() => onDuplicateProject(proj.id)}
-                            title={t.duplicateProjectButton}
-                            aria-label={`${t.duplicateProjectButton} ${projName}`}
-                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onMoveProject && (
-                          <button
-                            type="button"
-                            data-testid={`move-project-btn-${proj.id}`}
-                            onClick={() => onMoveProject(proj.id)}
-                            title={t.moveGroupButton}
-                            aria-label={`${t.moveGroupButton} ${projName}`}
-                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingProjectId(proj.id);
-                            setEditProjectName(projName);
-                            setEditProjectDesc(projDesc);
-                          }}
-                          aria-label={`${t.editProject} ${projName}`}
-                          className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteProject(proj.id)}
-                          aria-label={`${t.deleteProject} ${projName}`}
-                          className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                              );
+                            }
+                            if (onTogglePinProject) {
+                              menuItems.push({
+                                id: 'pin',
+                                label: proj.pinned ? t.unpinItemButton : t.pinItemButton,
+                                icon: <Pin className="w-3.5 h-3.5 text-amber-500" />,
+                                testId: `pin-project-btn-${proj.id}`,
+                                onClick: () => onTogglePinProject(proj.id),
+                              });
+                            }
+                            if (onDuplicateProject) {
+                              menuItems.push({
+                                id: 'duplicate',
+                                label: t.duplicateProjectButton,
+                                icon: <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+                                testId: `duplicate-project-btn-${proj.id}`,
+                                onClick: () => onDuplicateProject(proj.id),
+                              });
+                            }
+                            if (onMoveProject) {
+                              menuItems.push({
+                                id: 'move',
+                                label: t.moveGroupButton,
+                                icon: <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500" />,
+                                testId: `move-project-btn-${proj.id}`,
+                                onClick: () => onMoveProject(proj.id),
+                              });
+                            }
+                            menuItems.push(
+                              {
+                                id: 'edit',
+                                label: t.editProject,
+                                icon: <Pencil className="w-3.5 h-3.5 text-slate-500" />,
+                                onClick: () => {
+                                  setEditingProjectId(proj.id);
+                                  setEditProjectName(projName);
+                                  setEditProjectDesc(projDesc);
+                                },
+                              },
+                              {
+                                id: 'delete',
+                                label: t.deleteProject,
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                danger: true,
+                                dividerBefore: true,
+                                onClick: () => onDeleteProject(proj.id),
+                              }
+                            );
+                            return menuItems;
+                          })()}
+                        />
                       </div>
                     </div>
 
@@ -740,7 +758,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                       </div>
                       <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                         <div
-                          className={`h-full origin-left ${
+                          className={`h-full origin-left rtl:origin-right transition-transform duration-150 ${
                             projProgress === 100 ? 'bg-emerald-600' : 'bg-blue-600'
                           }`}
                           style={{ transform: `scaleX(${projProgress / 100})` }}

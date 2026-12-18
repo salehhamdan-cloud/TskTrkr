@@ -54,6 +54,7 @@ import {
 } from '../utils/taskLogic';
 import { exportProjectToPdf, exportTasksToExcelCsv } from '../utils/pdfExport';
 import { PriorityBadge, getPriorityTheme } from './PriorityBadge';
+import { ActionMenu, ActionMenuItem } from './ActionMenu';
 
 const TAG_PILL_STYLES: Record<TagColor, string> = {
   blue: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70',
@@ -177,7 +178,8 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
     | 'updatesDesc'
   >('default');
 
-  // Batch Multi-Select State
+  // Batch Multi-Select & Collapsible Filters State
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
@@ -215,11 +217,14 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
     upcoming: tasks.filter((t) => t.dueDate > todayStr).length,
   }), [tasks, todayStr]);
 
+  const activeChipFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (priorityFilter !== 'all' ? 1 : 0) +
+    (dateFilter !== 'all' ? 1 : 0) +
+    (tagFilter !== 'ALL' ? 1 : 0);
+
   const isFilterActive =
-    statusFilter !== 'all' ||
-    priorityFilter !== 'all' ||
-    dateFilter !== 'all' ||
-    tagFilter !== 'ALL' ||
+    activeChipFilterCount > 0 ||
     taskSearchQuery.trim().length > 0 ||
     sortBy !== 'default';
 
@@ -457,114 +462,95 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={onOpenNewTaskModal}
                 aria-label={t.addTask}
                 title={t.addTask}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.addTask}</span>
+                <span className="hidden sm:inline">{t.addTask}</span>
               </button>
-              {onTogglePinProject && (
-                <button
-                  type="button"
-                  data-testid="pin-project-header-btn"
-                  onClick={() => onTogglePinProject(project.id)}
-                  aria-label={project.pinned ? t.unpinItemButton : t.pinItemButton}
-                  title={project.pinned ? t.unpinItemButton : t.pinItemButton}
-                  className={`h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                    project.pinned
-                      ? 'border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Pin className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xl:inline">
-                    {project.pinned ? t.unpinItemButton : t.pinItemButton}
-                  </span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => exportProjectToPdf(project, tasks, lang, t)}
                 aria-label={t.exportPdfButton}
                 title={t.exportPdfButton}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="h-9 w-9 sm:w-auto sm:px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <FileDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <span className="hidden xl:inline">{t.exportPdfButton}</span>
+                <span className="hidden sm:inline">{t.exportPdfButton}</span>
               </button>
-              <button
-                type="button"
-                data-testid="export-project-csv-btn"
-                onClick={() =>
-                  exportTasksToExcelCsv(
-                    tasks,
-                    [project, ...allProjects],
-                    parentFolder ? [parentFolder, ...allFolders] : allFolders,
-                    `project_${project.id}_tasks.csv`
-                  )
-                }
-                aria-label={t.exportExcelCsvButton}
-                title={t.exportExcelCsvButton}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.exportExcelCsvButton}</span>
-              </button>
-              {onDuplicateProject && (
-                <button
-                  type="button"
-                  data-testid="duplicate-project-header-btn"
-                  onClick={() => onDuplicateProject(project.id)}
-                  aria-label={t.duplicateProjectButton}
-                  title={t.duplicateProjectButton}
-                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="hidden xl:inline">{t.duplicateProjectButton}</span>
-                </button>
-              )}
-              {onMoveProject && (
-                <button
-                  type="button"
-                  data-testid="move-project-header-btn"
-                  onClick={() => onMoveProject(project.id)}
-                  aria-label={t.moveGroupButton}
-                  title={t.moveGroupButton}
-                  className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="hidden xl:inline">{t.moveGroupButton}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setProjNameDraft(projectDisplayName);
-                  setProjDescDraft(projectDisplayDesc);
-                  setIsEditingProject(true);
-                }}
-                aria-label={t.editProject}
-                title={t.edit}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.edit}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteProject(project.id)}
-                aria-label={t.deleteProject}
-                title={t.delete}
-                className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xl:inline">{t.delete}</span>
-              </button>
+              <ActionMenu
+                ariaLabel={t.moreActionsButton}
+                triggerTestId="project-header-more-btn"
+                items={(() => {
+                  const items: ActionMenuItem[] = [];
+                  if (onTogglePinProject) {
+                    items.push({
+                      id: 'pin',
+                      label: project.pinned ? t.unpinItemButton : t.pinItemButton,
+                      icon: <Pin className="w-3.5 h-3.5 text-amber-500" />,
+                      testId: 'pin-project-header-btn',
+                      onClick: () => onTogglePinProject(project.id),
+                    });
+                  }
+                  items.push({
+                    id: 'csv',
+                    label: t.exportExcelCsvButton,
+                    icon: <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
+                    testId: 'export-project-csv-btn',
+                    onClick: () =>
+                      exportTasksToExcelCsv(
+                        tasks,
+                        [project, ...allProjects],
+                        parentFolder ? [parentFolder, ...allFolders] : allFolders,
+                        `project_${project.id}_tasks.csv`
+                      ),
+                  });
+                  if (onDuplicateProject) {
+                    items.push({
+                      id: 'duplicate',
+                      label: t.duplicateProjectButton,
+                      icon: <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+                      testId: 'duplicate-project-header-btn',
+                      onClick: () => onDuplicateProject(project.id),
+                    });
+                  }
+                  if (onMoveProject) {
+                    items.push({
+                      id: 'move',
+                      label: t.moveGroupButton,
+                      icon: <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500" />,
+                      testId: 'move-project-header-btn',
+                      onClick: () => onMoveProject(project.id),
+                    });
+                  }
+                  items.push(
+                    {
+                      id: 'edit',
+                      label: t.editProject,
+                      icon: <Pencil className="w-3.5 h-3.5 text-slate-500" />,
+                      onClick: () => {
+                        setProjNameDraft(projectDisplayName);
+                        setProjDescDraft(projectDisplayDesc);
+                        setIsEditingProject(true);
+                      },
+                    },
+                    {
+                      id: 'delete',
+                      label: t.deleteProject,
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      danger: true,
+                      dividerBefore: true,
+                      onClick: () => onDeleteProject(project.id),
+                    }
+                  );
+                  return items;
+                })()}
+              />
             </div>
           </div>
         )}
@@ -838,6 +824,27 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 </select>
               </div>
 
+              {/* Collapsible Advanced Filters Toggle */}
+              <button
+                type="button"
+                data-testid="toggle-project-filters-btn"
+                onClick={() => setIsFiltersExpanded((v) => !v)}
+                aria-expanded={isFiltersExpanded || activeChipFilterCount > 0}
+                className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
+                  isFiltersExpanded || activeChipFilterCount > 0
+                    ? 'border-blue-500/60 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.filtersToggleButton}</span>
+                {activeChipFilterCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white font-mono tabular-nums text-[10px]">
+                    {activeChipFilterCount}
+                  </span>
+                )}
+              </button>
+
               {/* Reset Filters Button */}
               {isFilterActive && (
                 <button
@@ -852,7 +859,8 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               )}
             </div>
 
-            {/* Filter Tabs: Status, Priority, Due Date */}
+            {/* Collapsible Filter Rows: Status, Priority, Due Date & Tags */}
+            {(isFiltersExpanded || activeChipFilterCount > 0) && (
             <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
               {/* Status Filters */}
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1013,6 +1021,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 
@@ -1280,79 +1289,79 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {onTogglePinTask && (
-                          <button
-                            type="button"
-                            data-testid={`pin-task-card-btn-${task.id}`}
-                            onClick={() => onTogglePinTask(task.id)}
-                            title={task.pinned ? t.unpinItemButton : t.pinItemButton}
-                            aria-label={task.pinned ? t.unpinItemButton : t.pinItemButton}
-                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                              task.pinned
-                                ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
-                                : 'text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <Pin className="w-3.5 h-3.5" />
-                          </button>
+                        {task.pinned && (
+                          <Pin className="w-3.5 h-3.5 text-amber-500 shrink-0 me-0.5" aria-hidden="true" />
                         )}
-                        {onDuplicateTask && (
-                          <button
-                            type="button"
-                            data-testid={`duplicate-task-btn-${task.id}`}
-                            onClick={() => onDuplicateTask(task.id)}
-                            title={t.duplicateTaskButton}
-                            aria-label={`${t.duplicateTaskButton} ${taskTitle}`}
-                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {onMoveTask && (
-                          <button
-                            type="button"
-                            data-testid={`move-task-btn-${task.id}`}
-                            onClick={() => onMoveTask(task.id)}
-                            title={t.moveTaskButton}
-                            aria-label={`${t.moveTaskButton} ${taskTitle}`}
-                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          data-testid={`inline-edit-task-btn-${task.id}`}
-                          onClick={() => {
-                            setEditingTaskId(task.id);
-                            setTaskTitleDraft(taskTitle);
-                            setTaskDescDraft(taskDesc);
-                            setTaskPriorityDraft(task.priority);
-                            setTaskRecurrenceFreqDraft(
-                              task.recurrence?.frequency || 'none'
+                        <ActionMenu
+                          size="sm"
+                          variant="ghost"
+                          ariaLabel={`${t.moreActionsButton} ${taskTitle}`}
+                          triggerTestId={`task-card-more-btn-${task.id}`}
+                          items={(() => {
+                            const items: ActionMenuItem[] = [];
+                            if (onTogglePinTask) {
+                              items.push({
+                                id: 'pin',
+                                label: task.pinned ? t.unpinItemButton : t.pinItemButton,
+                                icon: <Pin className="w-3.5 h-3.5 text-amber-500" />,
+                                testId: `pin-task-card-btn-${task.id}`,
+                                onClick: () => onTogglePinTask(task.id),
+                              });
+                            }
+                            if (onDuplicateTask) {
+                              items.push({
+                                id: 'duplicate',
+                                label: t.duplicateTaskButton,
+                                icon: <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+                                testId: `duplicate-task-btn-${task.id}`,
+                                onClick: () => onDuplicateTask(task.id),
+                              });
+                            }
+                            if (onMoveTask) {
+                              items.push({
+                                id: 'move',
+                                label: t.moveTaskButton,
+                                icon: <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500" />,
+                                testId: `move-task-btn-${task.id}`,
+                                onClick: () => onMoveTask(task.id),
+                              });
+                            }
+                            items.push(
+                              {
+                                id: 'edit',
+                                label: t.editTask,
+                                icon: <Pencil className="w-3.5 h-3.5 text-slate-500" />,
+                                testId: `inline-edit-task-btn-${task.id}`,
+                                onClick: () => {
+                                  setEditingTaskId(task.id);
+                                  setTaskTitleDraft(taskTitle);
+                                  setTaskDescDraft(taskDesc);
+                                  setTaskPriorityDraft(task.priority);
+                                  setTaskRecurrenceFreqDraft(
+                                    task.recurrence?.frequency || 'none'
+                                  );
+                                  setTaskRecurrenceIntervalDraft(
+                                    task.recurrence?.interval ??
+                                      task.recurrence?.intervalDays ??
+                                      1
+                                  );
+                                  setTaskRecurrenceUnitDraft(
+                                    task.recurrence?.customUnit || 'days'
+                                  );
+                                },
+                              },
+                              {
+                                id: 'delete',
+                                label: t.deleteTask,
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                danger: true,
+                                dividerBefore: true,
+                                onClick: () => onDeleteTask(task.id),
+                              }
                             );
-                            setTaskRecurrenceIntervalDraft(
-                              task.recurrence?.interval ??
-                                task.recurrence?.intervalDays ??
-                                1
-                            );
-                            setTaskRecurrenceUnitDraft(
-                              task.recurrence?.customUnit || 'days'
-                            );
-                          }}
-                          aria-label={`${t.editTask} ${taskTitle}`}
-                          className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteTask(task.id)}
-                          aria-label={`${t.deleteTask} ${taskTitle}`}
-                          className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                            return items;
+                          })()}
+                        />
                       </div>
                     </div>
 
@@ -1373,7 +1382,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                         </div>
                         <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
                           <div
-                            className={`h-full origin-left ${
+                            className={`h-full origin-left rtl:origin-right transition-transform duration-150 ${
                               prog === 100 ? 'bg-emerald-600' : 'bg-blue-600'
                             }`}
                             style={{ transform: `scaleX(${prog / 100})` }}

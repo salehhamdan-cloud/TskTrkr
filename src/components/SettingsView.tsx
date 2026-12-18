@@ -25,10 +25,24 @@ import {
   Image as ImageIcon,
   Loader2,
   Trash2,
+  Clock,
+  GitMerge,
+  Minimize2,
 } from 'lucide-react';
 import { LanguageCode, PdfBrandingProfile, WorkspaceState } from '../types/task';
 import { TranslationDictionary } from '../i18n/translations';
 import { formatDateTimeStamp, formatFileSize } from '../utils/taskLogic';
+import {
+  BackupHealthMeta,
+  computeLocalStorageHealth,
+  loadBackupHealth,
+  mergeWorkspaces,
+  optimizeWorkspacePhotos,
+  parseAndInspectBackupJson,
+  ParsedBackupPreview,
+  recordManualBackup,
+  stripMediaForLiteBackup,
+} from '../utils/backupTools';
 import {
   loadAppPassword,
   loadPdfBranding,
@@ -204,9 +218,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setPasswordFeedback({ type: 'success', message: t.passwordUpdatedSuccess });
   };
 
-  const handleExportBackup = () => {
+  const [backupHealth, setBackupHealth] = useState<BackupHealthMeta>(() =>
+    loadBackupHealth()
+  );
+  const [isOptimizingPhotos, setIsOptimizingPhotos] = useState(false);
+  const [pendingRestorePreview, setPendingRestorePreview] =
+    useState<ParsedBackupPreview | null>(null);
+
+  useEffect(() => {
+    setBackupHealth(loadBackupHealth());
+  }, [syncMeta.lastSyncedAt, syncMeta.storageBytes]);
+
+  const storageHealth = computeLocalStorageHealth(syncMeta.storageBytes);
+
+  const buildBackupJsonAndFilename = (kind: 'full' | 'lite') => {
+    const exportWorkspace =
+      kind === 'lite' ? stripMediaForLiteBackup(workspace) : workspace;
     const payload = {
       version: 3,
+      backupKind: kind,
       exportedAt: new Date().toISOString(),
       preferences: {
         lang,
@@ -214,18 +244,113 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         appPassword: loadAppPassword(),
         pdfBranding: loadPdfBranding(),
       },
-      workspace,
+      workspace: exportWorkspace,
     };
-    const jsonString = JSON.stringify(payload, null, 2);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const filename =
+      kind === 'lite'
+        ? `masar_workspace_lite_backup_${dateStamp}.json`
+        : `masar_workspace_backup_${dateStamp}.json`;
+    return {
+      jsonString: JSON.stringify(payload, null, 2),
+      filename,
+    };
+  };
+
+  const triggerJsonDownload = (jsonString: string, filename: string) => {
     const blob = new Blob([jsonString], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `masar_workspace_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportBackup = (kind: 'full' | 'lite' = 'full') => {
+    const { jsonString, filename } = buildBackupJsonAndFilename(kind);
+    triggerJsonDownload(jsonString, filename);
+    setBackupHealth(recordManualBackup(kind));
+  };
+
+  const handleShareBackup = async (kind: 'full' | 'lite' = 'full') => {
+    const { jsonString, filename } = buildBackupJsonAndFilename(kind);
+    try {
+      const file = new File([jsonString], filename, { type: 'application/json' });
+      const nav = navigator as Navigator & {
+        canShare?: (data: { files?: File[] }) => boolean;
+      };
+      if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
+        await nav.share({
+          files: [file],
+          title: t.backupRestoreTitle,
+        });
+        setBackupHealth(recordManualBackup(kind));
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+    }
+    triggerJsonDownload(jsonString, filename);
+    setBackupHealth(recordManualBackup(kind));
+  };
+
+  const handleOptimizeExistingPhotos = async () => {
+    if (isOptimizingPhotos) return;
+    setIsOptimizingPhotos(true);
+    setFeedback(null);
+    try {
+      const result = await optimizeWorkspacePhotos(workspace);
+      if (result.optimizedCount > 0) {
+        onRestoreWorkspace(result.state);
+        setFeedback({
+          type: 'success',
+          message: `${t.optimizePhotosResult} (${result.optimizedCount} · ${formatFileSize(result.bytesSaved)})`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message: t.optimizePhotosNoneNeeded,
+        });
+      }
+    } finally {
+      setIsOptimizingPhotos(false);
+    }
+  };
+
+  const applyBackupPreferences = (
+    prefs: ParsedBackupPreview['preferences']
+  ) => {
+    if (!prefs || typeof prefs !== 'object') return;
+    const prefLang = prefs.lang;
+    if (prefLang === 'en' || prefLang === 'ar' || prefLang === 'he') {
+      onSelectLanguage(prefLang);
+    }
+    if (typeof prefs.darkMode === 'boolean') {
+      if (onSetDarkMode) {
+        onSetDarkMode(prefs.darkMode);
+      } else if (prefs.darkMode !== darkMode) {
+        onToggleDarkMode();
+      }
+    }
+    if (typeof prefs.appPassword === 'string' && prefs.appPassword.trim()) {
+      saveAppPassword(prefs.appPassword.trim());
+    }
+    if (prefs.pdfBranding && typeof prefs.pdfBranding === 'object') {
+      const restoredBranding: PdfBrandingProfile = {
+        editorName: String(prefs.pdfBranding.editorName || ''),
+        companyName: String(prefs.pdfBranding.companyName || ''),
+        phone: String(prefs.pdfBranding.phone || ''),
+        email: String(prefs.pdfBranding.email || ''),
+        logoDataUrl: String(prefs.pdfBranding.logoDataUrl || ''),
+      };
+      savePdfBranding(restoredBranding);
+      setPdfBranding(restoredBranding);
+    }
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -234,72 +359,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        // Support either `{ workspace: { folders, projects, tasks } }` or direct `{ folders, projects, tasks }`
-        const candidate: WorkspaceState | null =
-          parsed &&
-          typeof parsed === 'object' &&
-          parsed.workspace &&
-          Array.isArray(parsed.workspace.folders) &&
-          Array.isArray(parsed.workspace.projects) &&
-          Array.isArray(parsed.workspace.tasks)
-            ? parsed.workspace
-            : parsed &&
-                typeof parsed === 'object' &&
-                Array.isArray(parsed.folders) &&
-                Array.isArray(parsed.projects) &&
-                Array.isArray(parsed.tasks)
-              ? parsed
-              : null;
-
-        if (!candidate) {
-          setFeedback({ type: 'error', message: t.backupRestoreError });
-          return;
-        }
-
-        if (parsed.preferences && typeof parsed.preferences === 'object') {
-          const prefLang = parsed.preferences.lang;
-          if (prefLang === 'en' || prefLang === 'ar' || prefLang === 'he') {
-            onSelectLanguage(prefLang);
-          }
-          if (typeof parsed.preferences.darkMode === 'boolean') {
-            if (onSetDarkMode) {
-              onSetDarkMode(parsed.preferences.darkMode);
-            } else if (parsed.preferences.darkMode !== darkMode) {
-              onToggleDarkMode();
-            }
-          }
-          if (
-            typeof parsed.preferences.appPassword === 'string' &&
-            parsed.preferences.appPassword.trim()
-          ) {
-            saveAppPassword(parsed.preferences.appPassword.trim());
-          }
-          if (
-            parsed.preferences.pdfBranding &&
-            typeof parsed.preferences.pdfBranding === 'object'
-          ) {
-            const restoredBranding: PdfBrandingProfile = {
-              editorName: String(parsed.preferences.pdfBranding.editorName || ''),
-              companyName: String(parsed.preferences.pdfBranding.companyName || ''),
-              phone: String(parsed.preferences.pdfBranding.phone || ''),
-              email: String(parsed.preferences.pdfBranding.email || ''),
-              logoDataUrl: String(parsed.preferences.pdfBranding.logoDataUrl || ''),
-            };
-            savePdfBranding(restoredBranding);
-            setPdfBranding(restoredBranding);
-          }
-        }
-
-        onRestoreWorkspace(candidate);
-        setFeedback({ type: 'success', message: t.backupRestoredSuccess });
-      } catch {
+      const preview = parseAndInspectBackupJson(String(reader.result || ''));
+      if (!preview) {
+        setPendingRestorePreview(null);
         setFeedback({ type: 'error', message: t.backupRestoreError });
+        return;
       }
+      setFeedback(null);
+      setPendingRestorePreview(preview);
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const handleConfirmRestoreMerge = () => {
+    if (!pendingRestorePreview) return;
+    const { merged, stats } = mergeWorkspaces(
+      workspace,
+      pendingRestorePreview.workspace
+    );
+    onRestoreWorkspace(merged);
+    setPendingRestorePreview(null);
+    const summaryParts = [
+      `+${stats.addedFolders}`,
+      `+${stats.addedProjects}`,
+      `+${stats.addedTasks}`,
+      stats.updatedTasks > 0 ? `~${stats.updatedTasks}` : null,
+    ].filter(Boolean);
+    setFeedback({
+      type: 'success',
+      message: `${t.restoreMergeSuccess} (${summaryParts.join(' / ')})`,
+    });
+  };
+
+  const handleConfirmRestoreReplace = () => {
+    if (!pendingRestorePreview) return;
+    applyBackupPreferences(pendingRestorePreview.preferences);
+    onRestoreWorkspace(pendingRestorePreview.workspace);
+    setPendingRestorePreview(null);
+    setFeedback({ type: 'success', message: t.backupRestoredSuccess });
   };
 
   const [customFolderNameInput, setCustomFolderNameInput] = useState(
@@ -1022,30 +1120,113 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Workspace Telemetry Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <HardDrive className="w-3.5 h-3.5 text-slate-400" />
-              {t.storageFootprintLabel}
-            </span>
-            <span className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100">
-              {formatFileSize(syncMeta.storageBytes)}
+        {/* Local Storage Capacity Gauge & Photo Optimization */}
+        <div
+          data-testid="storage-health-card"
+          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HardDrive
+                className={`w-4 h-4 shrink-0 ${
+                  storageHealth.level === 'critical'
+                    ? 'text-rose-500'
+                    : storageHealth.level === 'warning'
+                      ? 'text-amber-500'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              />
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {t.storageQuotaLabel}
+              </span>
+            </div>
+            <span className="text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+              {formatFileSize(storageHealth.usedBytes)} / {formatFileSize(storageHealth.quotaBytes)} ({storageHealth.percentUsed}%)
             </span>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-slate-400" />
-              {t.totalEntitiesLabel}
-            </span>
-            <span className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100">
-              {workspace.folders.length} / {workspace.projects.length} / {workspace.tasks.length}
-            </span>
+
+          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                storageHealth.level === 'critical'
+                  ? 'bg-rose-500'
+                  : storageHealth.level === 'warning'
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-500'
+              }`}
+              style={{ width: `${Math.max(2, storageHealth.percentUsed)}%` }}
+            />
+          </div>
+
+          {storageHealth.level !== 'ok' && (
+            <div className="flex items-center gap-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.storageWarningHint}</span>
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                <span>{t.lastBackupLabel}:</span>
+                <strong className="font-mono text-slate-900 dark:text-slate-100">
+                  {backupHealth.lastBackupAt
+                    ? formatDateTimeStamp(backupHealth.lastBackupAt)
+                    : t.neverBackedUpLabel}
+                </strong>
+                {backupHealth.lastBackupKind && (
+                  <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                    {backupHealth.lastBackupKind === 'lite'
+                      ? t.backupTypeLite
+                      : t.backupTypeFull}
+                  </span>
+                )}
+              </span>
+
+              {backupHealth.editsSinceLastBackup > 0 && (
+                <span
+                  data-testid="unsaved-backup-edits-badge"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+                >
+                  <span className="font-mono tabular-nums">
+                    {backupHealth.editsSinceLastBackup}
+                  </span>
+                  <span>{t.unsavedChangesSinceBackup}</span>
+                </span>
+              )}
+
+              <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                <Layers className="w-3.5 h-3.5 text-slate-400" />
+                <span>{t.totalEntitiesLabel}:</span>
+                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  {workspace.folders.length} / {workspace.projects.length} / {workspace.tasks.length}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="optimize-photos-btn"
+              disabled={isOptimizingPhotos}
+              onClick={handleOptimizeExistingPhotos}
+              className="h-8 px-3 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              {isOptimizingPhotos ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+              ) : (
+                <Minimize2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              )}
+              <span>
+                {isOptimizingPhotos ? t.optimizingPhotosLabel : t.optimizePhotosButton}
+              </span>
+            </button>
           </div>
         </div>
 
         {feedback && (
           <div
+            data-testid="backup-feedback-banner"
             className={`flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-medium border ${
               feedback.type === 'success'
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
@@ -1069,32 +1250,170 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           className="hidden"
         />
 
-        <div className="flex flex-wrap items-center gap-3 pt-1">
+        {/* Restore Preview Panel (Merge vs Replace + Safety Export) */}
+        {pendingRestorePreview && (
+          <div
+            data-testid="restore-preview-panel"
+            className="p-4 rounded-xl border-2 border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 space-y-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <FileJson className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {t.restorePreviewTitle}
+                    </h3>
+                    <span className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-[10px] font-bold uppercase text-blue-700 dark:text-blue-300">
+                      {pendingRestorePreview.backupKind === 'lite'
+                        ? t.backupTypeLite
+                        : t.backupTypeFull}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    {t.restorePreviewMeta}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingRestorePreview(null)}
+                aria-label={t.cancel}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2">
+                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {pendingRestorePreview.folderCount}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">{t.folderTypeLabel}</div>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2">
+                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {pendingRestorePreview.projectCount}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">{t.projectTypeLabel}</div>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2">
+                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {pendingRestorePreview.taskCount}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">{t.taskTypeLabel}</div>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2">
+                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {pendingRestorePreview.photoCount}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">{t.photosCount}</div>
+              </div>
+              <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-2 col-span-2 sm:col-span-1">
+                <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {pendingRestorePreview.fileCount}
+                </div>
+                <div className="text-[10px] text-slate-500 truncate">{t.filesCount}</div>
+              </div>
+            </div>
+
+            {pendingRestorePreview.exportedAt && (
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                {formatDateTimeStamp(pendingRestorePreview.exportedAt)}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="restore-merge-btn"
+                onClick={handleConfirmRestoreMerge}
+                className="h-9 px-3.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <GitMerge className="w-3.5 h-3.5" />
+                <span>{t.restoreMergeButton}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="restore-replace-btn"
+                onClick={handleConfirmRestoreReplace}
+                className="h-9 px-3.5 rounded-lg text-xs font-semibold border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{t.restoreReplaceButton}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="restore-safety-download-btn"
+                onClick={() => handleExportBackup('full')}
+                className="h-9 px-3 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>{t.restoreSafetyDownloadButton}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPendingRestorePreview(null)}
+                className="h-9 px-3 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {t.cancel}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
           <button
             type="button"
-            onClick={handleExportBackup}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-colors shadow-xs cursor-pointer"
+            data-testid="export-full-backup-btn"
+            onClick={() => handleExportBackup('full')}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-colors shadow-xs cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            {t.exportBackupButton}
+            <span>{t.exportFullBackupButton}</span>
           </button>
 
           <button
             type="button"
+            data-testid="export-lite-backup-btn"
+            onClick={() => handleExportBackup('lite')}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold border border-blue-200 dark:border-blue-800/70 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
+          >
+            <FileJson className="w-3.5 h-3.5" />
+            <span>{t.exportLiteBackupButton}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="share-backup-btn"
+            onClick={() => handleShareBackup('full')}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span>{t.shareBackupButton}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="restore-backup-btn"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            {t.restoreBackupButton}
+            <span>{t.restoreBackupButton}</span>
           </button>
 
           <button
             type="button"
             onClick={handleResetDemo}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            {t.resetDefaultDataButton}
+            <span>{t.resetDefaultDataButton}</span>
           </button>
         </div>
       </section>

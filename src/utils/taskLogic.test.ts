@@ -46,6 +46,15 @@ import {
   loadPdfBranding,
   savePdfBranding,
 } from './offlineStorage';
+import {
+  computeLocalStorageHealth,
+  incrementEditsSinceBackup,
+  loadBackupHealth,
+  mergeWorkspaces,
+  parseAndInspectBackupJson,
+  recordManualBackup,
+  stripMediaForLiteBackup,
+} from './backupTools';
 
 const makeMockTask = (overrides: Partial<TaskItem> = {}): TaskItem => ({
   id: 'task-1',
@@ -1481,6 +1490,155 @@ test('PDF branding profile persists cleanly and formats PDF header/footer lines 
   assert.equal(metaEditorOnly.secondaryLine, '');
   assert.equal(metaEditorOnly.contactLine, 'dana@apex-safety.co.il');
 });
+
+test('backupTools tracks backup health, computes storage levels, strips media for lite backups, inspects JSON, and merges workspaces by ID and updatedAt', () => {
+  const localStore = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (key: string) => localStore.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      localStore.set(key, val);
+    },
+    removeItem: (key: string) => {
+      localStore.delete(key);
+    },
+  };
+  (globalThis as unknown as { window: any; localStorage: any }).window = {
+    localStorage: mockLocalStorage,
+  };
+  (globalThis as unknown as { localStorage: any }).localStorage = mockLocalStorage;
+
+  // 1. Backup health tracking
+  assert.equal(loadBackupHealth().lastBackupAt, null);
+  assert.equal(incrementEditsSinceBackup().editsSinceLastBackup, 1);
+  assert.equal(incrementEditsSinceBackup().editsSinceLastBackup, 2);
+
+  const recorded = recordManualBackup('lite', '2026-12-18T12:00:00Z');
+  assert.equal(recorded.lastBackupAt, '2026-12-18T12:00:00Z');
+  assert.equal(recorded.lastBackupKind, 'lite');
+  assert.equal(recorded.editsSinceLastBackup, 0);
+
+  // 2. Local storage quota thresholds
+  assert.equal(computeLocalStorageHealth(1_000_000, 5_000_000).level, 'ok');
+  assert.equal(computeLocalStorageHealth(3_500_000, 5_000_000).level, 'warning');
+  assert.equal(computeLocalStorageHealth(4_500_000, 5_000_000).level, 'critical');
+
+  // 3. Lite backup strips inline base64 media while preserving structure and external URLs
+  const taskWithMedia = makeMockTask({
+    id: 'tsk-media',
+    updatedAt: '2026-12-18T10:00:00Z',
+    attachments: [
+      {
+        id: 'att-inline',
+        name: 'site.jpg',
+        type: 'photo',
+        mimeType: 'image/jpeg',
+        sizeBytes: 50000,
+        url: 'data:image/jpeg;base64,AAAA',
+        addedAt: '2026-12-18T09:00:00Z',
+      },
+      {
+        id: 'att-url',
+        name: 'blueprint.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 12000,
+        url: '/assets/blueprint.pdf',
+        addedAt: '2026-12-18T09:00:00Z',
+      },
+    ],
+    todos: [
+      {
+        id: 'td-1',
+        title: 'Check valve',
+        completed: false,
+        createdAt: '2026-12-18T09:00:00Z',
+        photos: [
+          {
+            id: 'td-p1',
+            name: 'valve.jpg',
+            type: 'photo',
+            mimeType: 'image/jpeg',
+            sizeBytes: 40000,
+            url: 'data:image/jpeg;base64,BBBB',
+            addedAt: '2026-12-18T09:00:00Z',
+          },
+        ],
+      },
+    ],
+  });
+
+  const currentWorkspace: WorkspaceState = {
+    folders: [{ id: 'fld-1', name: 'Tower A', createdAt: '2026-11-01T00:00:00Z' }],
+    projects: [
+      { id: 'prj-1', folderId: 'fld-1', name: 'Fire Safety', description: '', createdAt: '2026-11-01T00:00:00Z' },
+    ],
+    tasks: [taskWithMedia],
+    trash: [],
+    notifications: [],
+  };
+
+  const lite = stripMediaForLiteBackup(currentWorkspace);
+  assert.equal(lite.tasks[0].attachments.length, 1);
+  assert.equal(lite.tasks[0].attachments[0].id, 'att-url');
+  assert.equal(lite.tasks[0].todos[0].photos?.length, 0);
+
+  // 4. Inspect JSON backup preview
+  const rawPayload = JSON.stringify({
+    version: 3,
+    backupKind: 'full',
+    exportedAt: '2026-12-18T11:30:00Z',
+    workspace: currentWorkspace,
+  });
+  const preview = parseAndInspectBackupJson(rawPayload);
+  assert.ok(preview);
+  assert.equal(preview!.backupKind, 'full');
+  assert.equal(preview!.folderCount, 1);
+  assert.equal(preview!.projectCount, 1);
+  assert.equal(preview!.taskCount, 1);
+  assert.equal(preview!.photoCount, 2);
+  assert.equal(preview!.fileCount, 1);
+  assert.equal(parseAndInspectBackupJson('not valid json'), null);
+
+  // 5. Merge workspaces preserves existing items, appends new ones, and keeps newer updatedAt
+  const incomingWorkspace: WorkspaceState = {
+    folders: [
+      { id: 'fld-1', name: 'Tower A', createdAt: '2026-11-01T00:00:00Z' },
+      { id: 'fld-2', name: 'Tower B', createdAt: '2026-12-01T00:00:00Z' },
+    ],
+    projects: [
+      { id: 'prj-1', folderId: 'fld-1', name: 'Fire Safety', description: '', createdAt: '2026-11-01T00:00:00Z' },
+      { id: 'prj-2', folderId: 'fld-2', name: 'HVAC', description: '', createdAt: '2026-12-01T00:00:00Z' },
+    ],
+    tasks: [
+      makeMockTask({
+        id: 'tsk-media',
+        title: 'Updated From Phone',
+        updatedAt: '2026-12-18T15:00:00Z',
+      }),
+      makeMockTask({
+        id: 'tsk-new',
+        folderId: 'fld-2',
+        projectId: 'prj-2',
+        title: 'Brand New Field Task',
+        updatedAt: '2026-12-18T14:00:00Z',
+      }),
+    ],
+  };
+
+  const { merged, stats } = mergeWorkspaces(currentWorkspace, incomingWorkspace);
+  assert.equal(merged.folders.length, 2);
+  assert.equal(merged.projects.length, 2);
+  assert.equal(merged.tasks.length, 2);
+  assert.equal(stats.addedFolders, 1);
+  assert.equal(stats.addedProjects, 1);
+  assert.equal(stats.addedTasks, 1);
+  assert.equal(stats.updatedTasks, 1);
+  assert.equal(
+    merged.tasks.find((t) => t.id === 'tsk-media')?.title,
+    'Updated From Phone'
+  );
+});
+
 
 
 
