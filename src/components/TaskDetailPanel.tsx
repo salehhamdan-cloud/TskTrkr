@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
   CornerDownRight,
   Download,
   Eye,
@@ -142,6 +143,7 @@ interface TaskDetailPanelProps {
     >
   ) => void;
   onMoveTask?: (taskId: string) => void;
+  onDuplicateTask?: (taskId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
   onSaveTaskAsTemplate?: (task: TaskItem) => void;
   onAddTagToTask?: (taskId: string, label: string, color: TagColor) => void;
@@ -199,6 +201,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onAnnotatePhoto,
   onUpdateTaskMeta,
   onMoveTask,
+  onDuplicateTask,
   onTogglePinTask,
   onSaveTaskAsTemplate,
   onAddTagToTask,
@@ -774,6 +777,19 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   <FileDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                   <span className="hidden xl:inline">{t.exportPdfButton}</span>
                 </button>
+                {onDuplicateTask && (
+                  <button
+                    type="button"
+                    data-testid="duplicate-task-header-btn"
+                    onClick={() => onDuplicateTask(task.id)}
+                    aria-label={t.duplicateTaskButton}
+                    title={t.duplicateTaskButton}
+                    className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3 rounded-lg border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="hidden xl:inline">{t.duplicateTaskButton}</span>
+                  </button>
+                )}
                 {onMoveTask && (
                   <button
                     type="button"

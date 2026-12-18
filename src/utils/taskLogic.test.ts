@@ -12,6 +12,7 @@ import {
   createFolder,
   createProject,
   decodeDataUrlTextPreview,
+  duplicateTask,
   editAttachmentInTask,
   editTodoInTask,
   editUpdateInTask,
@@ -1152,5 +1153,97 @@ test('reorderTodosInTask moves checklist items cleanly without altering other ta
   assert.equal(reorderTodosInTask(movedDown, 't1', 't1'), movedDown);
   assert.equal(reorderTodosInTask(movedDown, 'missing', 't1'), movedDown);
 });
+
+test('duplicateTask deep-clones task, todos, sub-todos, updates, attachments, and tags with fresh IDs', () => {
+  const original = makeMockTask({
+    id: 'tsk-orig',
+    title: 'Site Inspection',
+    pinned: true,
+    tags: [{ id: 'tag-1', label: 'Urgent', color: 'rose' }],
+    todos: [
+      {
+        id: 'td-1',
+        title: 'Check wiring',
+        completed: true,
+        createdAt: '2026-11-08T09:00:00Z',
+        subTodos: [
+          {
+            id: 'sub-1',
+            todoId: 'td-1',
+            title: 'Verify ground',
+            completed: true,
+            createdAt: '2026-11-08T09:05:00Z',
+          },
+        ],
+        photos: [
+          {
+            id: 'tdp-1',
+            name: 'panel.jpg',
+            type: 'photo',
+            mimeType: 'image/jpeg',
+            sizeBytes: 1200,
+            url: 'data:image/jpeg;base64,abc',
+            addedAt: '2026-11-08T09:10:00Z',
+          },
+        ],
+      },
+    ],
+    attachments: [
+      {
+        id: 'att-1',
+        name: 'spec.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 5000,
+        url: 'data:application/pdf;base64,xyz',
+        addedAt: '2026-11-08T09:15:00Z',
+      },
+    ],
+  });
+
+  const state: WorkspaceState = {
+    folders: [{ id: 'fld-1', name: 'Work', createdAt: '2026-11-01T00:00:00Z' }],
+    projects: [
+      {
+        id: 'prj-1',
+        folderId: 'fld-1',
+        name: 'Field Ops',
+        description: '',
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+    ],
+    tasks: [original, makeMockTask({ id: 'tsk-other', title: 'Other Task' })],
+  };
+
+  const { state: nextState, duplicatedTask } = duplicateTask(
+    state,
+    'tsk-orig',
+    { resolvedTitle: 'Site Inspection', copySuffix: 'Copy' },
+    '2026-12-18T12:00:00Z'
+  );
+
+  assert.ok(duplicatedTask);
+  assert.equal(nextState.tasks.length, 3);
+  assert.equal(nextState.tasks[1].id, duplicatedTask.id);
+  assert.notEqual(duplicatedTask.id, original.id);
+  assert.equal(duplicatedTask.title, 'Site Inspection (Copy)');
+  assert.equal(duplicatedTask.pinned, false);
+  assert.equal(duplicatedTask.projectId, original.projectId);
+  assert.equal(duplicatedTask.todos.length, 1);
+  assert.notEqual(duplicatedTask.todos[0].id, original.todos[0].id);
+  assert.equal(duplicatedTask.todos[0].completed, true);
+  assert.equal(duplicatedTask.todos[0].subTodos?.[0].todoId, duplicatedTask.todos[0].id);
+  assert.notEqual(duplicatedTask.todos[0].subTodos?.[0].id, 'sub-1');
+  assert.notEqual(duplicatedTask.todos[0].photos?.[0].id, 'tdp-1');
+  assert.notEqual(duplicatedTask.updates[0].id, original.updates[0].id);
+  assert.notEqual(duplicatedTask.attachments[0].id, original.attachments[0].id);
+  assert.notEqual(duplicatedTask.tags?.[0].id, original.tags?.[0].id);
+
+  // Missing task ID returns unchanged state
+  const missingRes = duplicateTask(state, 'non-existent');
+  assert.equal(missingRes.duplicatedTask, undefined);
+  assert.equal(missingRes.state, state);
+});
+
 
 

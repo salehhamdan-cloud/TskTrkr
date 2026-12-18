@@ -2646,4 +2646,115 @@ export function buildTasksCsvReport(
   return rows.join('\r\n');
 }
 
+/**
+ * Duplicates a task with fresh unique IDs for all nested todos, sub-todos,
+ * updates, attachments, photos, and tags, inserting the copy directly after the original.
+ */
+export function duplicateTask(
+  state: WorkspaceState,
+  taskId: string,
+  options?: {
+    resolvedTitle?: string;
+    copySuffix?: string;
+  },
+  nowIso = new Date().toISOString()
+): { state: WorkspaceState; duplicatedTask?: TaskItem } {
+  const sourceIndex = state.tasks.findIndex((t) => t.id === taskId);
+  if (sourceIndex === -1) return { state };
+
+  const source = state.tasks[sourceIndex];
+  const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const copySuffix = (options?.copySuffix || 'Copy').trim() || 'Copy';
+  const baseTitle = (options?.resolvedTitle || source.title).trim();
+
+  const cloneAttachment = (
+    att: TaskAttachment,
+    prefix: string,
+    idx: number
+  ): TaskAttachment => ({
+    ...att,
+    id: `${prefix}-${uid()}-${idx}`,
+    localizedCaption: att.localizedCaption ? { ...att.localizedCaption } : undefined,
+  });
+
+  const clonedTodos: TodoItem[] = source.todos.map((td, idx) => {
+    const newTodoId = `todo-${uid()}-${idx}`;
+    return {
+      ...td,
+      id: newTodoId,
+      localizedTitle: td.localizedTitle ? { ...td.localizedTitle } : undefined,
+      createdAt: nowIso,
+      photos: td.photos
+        ? td.photos.map((p, pIdx) => cloneAttachment(p, 'td-photo', pIdx))
+        : undefined,
+      subTodos: td.subTodos
+        ? td.subTodos.map((st, sIdx) => ({
+            ...st,
+            id: `sub-${uid()}-${idx}-${sIdx}`,
+            todoId: newTodoId,
+            localizedTitle: st.localizedTitle ? { ...st.localizedTitle } : undefined,
+            createdAt: nowIso,
+          }))
+        : undefined,
+    };
+  });
+
+  const clonedUpdates = source.updates.map((upd, idx) => ({
+    ...upd,
+    id: `upd-${uid()}-${idx}`,
+    localizedContent: upd.localizedContent ? { ...upd.localizedContent } : undefined,
+    photos: upd.photos
+      ? upd.photos.map((p, pIdx) => cloneAttachment(p, 'upd-photo', pIdx))
+      : undefined,
+  }));
+
+  const clonedAttachments = source.attachments.map((att, idx) =>
+    cloneAttachment(att, 'att', idx)
+  );
+
+  const clonedTags = source.tags
+    ? source.tags.map((tag, idx) => ({
+        ...tag,
+        id: `tag-${uid()}-${idx}`,
+      }))
+    : undefined;
+
+  const duplicatedTask: TaskItem = {
+    ...source,
+    id: `tsk-${uid()}`,
+    title: `${baseTitle} (${copySuffix})`,
+    localizedTitle:
+      !options?.resolvedTitle && source.localizedTitle
+        ? {
+            en: `${source.localizedTitle.en} (${copySuffix})`,
+            ar: `${source.localizedTitle.ar} (${copySuffix})`,
+            he: `${source.localizedTitle.he} (${copySuffix})`,
+          }
+        : undefined,
+    localizedDescription: source.localizedDescription
+      ? { ...source.localizedDescription }
+      : undefined,
+    pinned: false,
+    tags: clonedTags,
+    recurrence: source.recurrence ? { ...source.recurrence } : undefined,
+    todos: clonedTodos,
+    updates: clonedUpdates,
+    attachments: clonedAttachments,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const nextTasks = [...state.tasks];
+  nextTasks.splice(sourceIndex + 1, 0, duplicatedTask);
+
+  return {
+    state: {
+      ...state,
+      tasks: nextTasks,
+    },
+    duplicatedTask,
+  };
+}
+
+
 

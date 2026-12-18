@@ -8,6 +8,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileDown,
   FileSpreadsheet,
   FileText,
@@ -80,6 +81,7 @@ interface ProjectDetailViewProps {
   onOpenNewTaskModal: () => void;
   onMoveProject?: (projectId: string) => void;
   onMoveTask?: (taskId: string) => void;
+  onDuplicateTask?: (taskId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
   onBatchUpdateTasks?: (
@@ -118,6 +120,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onOpenNewTaskModal,
   onMoveProject,
   onMoveTask,
+  onDuplicateTask,
   onTogglePinProject,
   onTogglePinTask,
   onBatchUpdateTasks,
@@ -1276,6 +1279,18 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             }`}
                           >
                             <Pin className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {onDuplicateTask && (
+                          <button
+                            type="button"
+                            data-testid={`duplicate-task-btn-${task.id}`}
+                            onClick={() => onDuplicateTask(task.id)}
+                            title={t.duplicateTaskButton}
+                            aria-label={`${t.duplicateTaskButton} ${taskTitle}`}
+                            className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
                         )}
                         {onMoveTask && (

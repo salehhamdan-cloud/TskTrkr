@@ -8,6 +8,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Copy,
   Folder,
   FolderPlus,
   Layers,
@@ -51,6 +52,7 @@ interface SidebarTreeProps {
   onOpenNewTaskForProject: (folderId: string, projectId: string) => void;
   onMoveProject?: (projectId: string) => void;
   onMoveTask?: (taskId: string) => void;
+  onDuplicateTask?: (taskId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
   onDeleteTask: (taskId: string) => void;
@@ -76,6 +78,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   onOpenNewTaskForProject,
   onMoveProject,
   onMoveTask,
+  onDuplicateTask,
   onTogglePinProject,
   onTogglePinTask,
   onDeleteTask,
@@ -744,6 +747,22 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                     >
                                       {prog}%
                                     </span>
+                                    {onDuplicateTask && (
+                                      <button
+                                        type="button"
+                                        data-testid={`sidebar-duplicate-task-btn-${tsk.id}`}
+                                        onClick={() => onDuplicateTask(tsk.id)}
+                                        title={t.duplicateTaskButton}
+                                        aria-label={`${t.duplicateTaskButton} ${taskDisplayTitle}`}
+                                        className={`p-1 rounded opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer ${
+                                          isTaskSelected
+                                            ? 'text-blue-100 hover:text-white'
+                                            : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
+                                        }`}
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                      </button>
+                                    )}
                                     {onMoveTask && (
                                       <button
                                         type="button"

@@ -51,6 +51,7 @@ import {
   deleteTaskTemplate,
   deleteTrashItemPermanently,
   deriveTaskStatus,
+  duplicateTask,
   editAttachmentInTask,
   editSubTodoInTask,
   editTodoInTask,
@@ -662,6 +663,38 @@ export default function App() {
           }
         }
       },
+    });
+  };
+
+  const handleDuplicateTask = (taskId: string, openAfter = false) => {
+    const sourceTask = workspace.tasks.find((tsk) => tsk.id === taskId);
+    if (!sourceTask) return;
+    const resolvedTitle = resolveLocalizedText(
+      sourceTask.title,
+      sourceTask.localizedTitle,
+      lang
+    );
+
+    commitWorkspace((prev) => {
+      const res = duplicateTask(prev, taskId, {
+        resolvedTitle,
+        copySuffix: t.taskCopySuffix,
+      });
+      if (!res.duplicatedTask) return prev;
+      if (openAfter) {
+        setSelectedNode({ type: 'task', id: res.duplicatedTask.id });
+      }
+      showToast(t.taskDuplicatedToast, res.duplicatedTask.title, {
+        type: 'task',
+        id: res.duplicatedTask.id,
+      });
+      return appendNotification(res.state, {
+        category: 'change',
+        section: 'task',
+        title: `${t.taskDuplicatedToast}: ${t.taskTypeLabel}`,
+        message: res.duplicatedTask.title,
+        targetNode: { type: 'task', id: res.duplicatedTask.id },
+      });
     });
   };
 
@@ -1736,6 +1769,7 @@ export default function App() {
               onMoveTask={(taskId) =>
                 setMoveModalTarget({ type: 'task', taskId })
               }
+              onDuplicateTask={(taskId) => handleDuplicateTask(taskId, false)}
               onDeleteTask={handleDeleteTask}
               onTogglePinProject={handleTogglePinProject}
               onTogglePinTask={handleTogglePinTask}
@@ -1792,6 +1826,10 @@ export default function App() {
                   onMoveTask={(taskId) => {
                     setIsMobileSidebarOpen(false);
                     setMoveModalTarget({ type: 'task', taskId });
+                  }}
+                  onDuplicateTask={(taskId) => {
+                    setIsMobileSidebarOpen(false);
+                    handleDuplicateTask(taskId, false);
                   }}
                   onDeleteTask={handleDeleteTask}
                   onTogglePinProject={handleTogglePinProject}
@@ -1943,6 +1981,7 @@ export default function App() {
               onMoveTask={(taskId) =>
                 setMoveModalTarget({ type: 'task', taskId })
               }
+              onDuplicateTask={(taskId) => handleDuplicateTask(taskId, false)}
               onUpdateTaskMeta={handleUpdateTaskMeta}
               onDeleteTask={handleDeleteTask}
               onTogglePinProject={handleTogglePinProject}
@@ -1993,6 +2032,7 @@ export default function App() {
               onMoveTask={(taskId) =>
                 setMoveModalTarget({ type: 'task', taskId })
               }
+              onDuplicateTask={(taskId) => handleDuplicateTask(taskId, true)}
               onDeleteTask={handleDeleteTask}
               onTogglePinTask={handleTogglePinTask}
               onSaveTaskAsTemplate={handleSaveTaskAsTemplate}

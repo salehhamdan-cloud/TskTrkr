@@ -305,6 +305,9 @@ export interface TranslationDictionary {
   filePreviewModalTitle: string;
   // Move Tasks & Groups
   moveTaskButton: string;
+  duplicateTaskButton: string;
+  taskCopySuffix: string;
+  taskDuplicatedToast: string;
   moveGroupButton: string;
   moveTaskModalTitle: string;
   moveGroupModalTitle: string;
@@ -720,6 +723,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     previewFileButton: 'Preview',
     filePreviewModalTitle: 'File Preview',
     moveTaskButton: 'Move Task',
+    duplicateTaskButton: 'Duplicate',
+    taskCopySuffix: 'Copy',
+    taskDuplicatedToast: 'Task duplicated',
     moveGroupButton: 'Move Group',
     moveTaskModalTitle: 'Move Task to Another Group',
     moveGroupModalTitle: 'Move Group to Another Folder',
@@ -1127,6 +1133,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     previewFileButton: 'معاينة الملف',
     filePreviewModalTitle: 'معاينة الملف المرفق',
     moveTaskButton: 'نقل المهمة',
+    duplicateTaskButton: 'تكرار',
+    taskCopySuffix: 'نسخة',
+    taskDuplicatedToast: 'تم تكرار المهمة',
     moveGroupButton: 'نقل المجموعة',
     moveTaskModalTitle: 'نقل المهمة إلى مجموعة أخرى',
     moveGroupModalTitle: 'نقل المجموعة / المشروع إلى مجلد آخر',
@@ -1534,6 +1543,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     previewFileButton: 'תצוגה מקדימה',
     filePreviewModalTitle: 'תצוגה מקדימה של קובץ',
     moveTaskButton: 'העבר משימה',
+    duplicateTaskButton: 'שכפל',
+    taskCopySuffix: 'עותק',
+    taskDuplicatedToast: 'המשימה שוכפלה',
     moveGroupButton: 'העבר קבוצה',
     moveTaskModalTitle: 'העברת משימה לקבוצה אחרת',
     moveGroupModalTitle: 'העברת קבוצה / פרויקט לתיקייה אחרת',
