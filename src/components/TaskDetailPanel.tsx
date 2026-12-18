@@ -551,24 +551,6 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     {t.annotatedBadge}
                   </span>
                 )}
-                <div className="absolute bottom-2 end-2 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setAnnotatingState({ photo, target: targetRef })}
-                    aria-label={`${t.annotatePhoto} ${photo.name}`}
-                    className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold rounded-md inline-flex items-center gap-1 shadow-xs cursor-pointer"
-                  >
-                    <PenTool className="w-3 h-3" />
-                    <span>{t.annotatePhoto}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPhoto({ photo, target: targetRef })}
-                    className="px-2 py-1 bg-black/75 text-white text-[11px] font-medium rounded-md cursor-pointer"
-                  >
-                    {t.inspectPhoto}
-                  </button>
-                </div>
               </div>
               <div className="px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
@@ -582,6 +564,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhoto({ photo, target: targetRef })}
+                    title={t.inspectPhoto}
+                    aria-label={`${t.inspectPhoto} ${photo.name}`}
+                    className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setAnnotatingState({ photo, target: targetRef })}
@@ -2139,59 +2130,23 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   {t.annotatedBadge}
                                 </span>
                               )}
-                              <div className="absolute bottom-2 end-2 flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAnnotatingState({ photo: att, target: attTargetRef })
-                                  }
-                                  aria-label={`${t.annotatePhoto} ${att.name}`}
-                                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold rounded-md inline-flex items-center gap-1 shadow-xs cursor-pointer"
-                                >
-                                  <PenTool className="w-3 h-3" />
-                                  <span>{t.annotatePhoto}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewPhoto({ photo: att, target: attTargetRef })
-                                  }
-                                  className="px-2.5 py-1 bg-black/75 text-white text-[11px] font-medium rounded-md cursor-pointer"
-                                >
-                                  {t.inspectPhoto}
-                                </button>
-                              </div>
                             </div>
                           ) : (
                             <div
                               onClick={() => setPreviewFile(att)}
-                              className="p-3.5 bg-indigo-50/40 dark:bg-slate-800/50 hover:bg-indigo-100/50 dark:hover:bg-slate-800 flex items-center justify-between gap-3 border-b border-indigo-100 dark:border-slate-800 cursor-pointer transition-colors"
+                              className="p-3.5 bg-indigo-50/40 dark:bg-slate-800/50 hover:bg-indigo-100/50 dark:hover:bg-slate-800 flex items-center gap-3 border-b border-indigo-100 dark:border-slate-800 cursor-pointer transition-colors"
                             >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <div className="w-9 h-9 rounded-lg bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                                  <FileText className="w-4 h-4" />
+                              <div className="w-9 h-9 rounded-lg bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                                <FileText className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                  {att.name}
                                 </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                                    {att.name}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                                    {formatFileSize(att.sizeBytes)}
-                                  </div>
+                                <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                                  {formatFileSize(att.sizeBytes)}
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                data-testid={`preview-file-btn-${att.id}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setPreviewFile(att);
-                                }}
-                                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold rounded-md inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                              >
-                                <Eye className="w-3 h-3" />
-                                <span>{t.previewFileButton}</span>
-                              </button>
                             </div>
                           )}
 
@@ -2231,35 +2186,60 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                             ) : (
                               <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                                    {att.name}
-                                  </div>
-                                  {attCaption && (
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                      {attCaption}
+                                  {att.type === 'photo' ? (
+                                    <>
+                                      <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                                        {att.name}
+                                      </div>
+                                      {attCaption && (
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                          {attCaption}
+                                        </p>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                      {attCaption || att.mimeType || formatFileSize(att.sizeBytes)}
                                     </p>
                                   )}
                                 </div>
 
                                 <div className="flex items-center gap-0.5 shrink-0">
                                   {att.type === 'photo' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setAnnotatingState({
-                                          photo: att,
-                                          target: attTargetRef,
-                                        })
-                                      }
-                                      title={t.annotatePhoto}
-                                      aria-label={`${t.annotatePhoto} ${att.name}`}
-                                      className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer"
-                                    >
-                                      <PenTool className="w-3.5 h-3.5" />
-                                    </button>
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewPhoto({
+                                            photo: att,
+                                            target: attTargetRef,
+                                          })
+                                        }
+                                        title={t.inspectPhoto}
+                                        aria-label={`${t.inspectPhoto} ${att.name}`}
+                                        className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAnnotatingState({
+                                            photo: att,
+                                            target: attTargetRef,
+                                          })
+                                        }
+                                        title={t.annotatePhoto}
+                                        aria-label={`${t.annotatePhoto} ${att.name}`}
+                                        className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer"
+                                      >
+                                        <PenTool className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
                                   ) : (
                                     <button
                                       type="button"
+                                      data-testid={`preview-file-btn-${att.id}`}
                                       onClick={() => setPreviewFile(att)}
                                       title={t.previewFileButton}
                                       aria-label={`${t.previewFileButton} ${att.name}`}

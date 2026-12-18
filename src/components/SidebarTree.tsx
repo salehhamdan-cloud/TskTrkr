@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowRightLeft,
@@ -13,8 +13,8 @@ import {
   Copy,
   Folder,
   FolderPlus,
-  GripVertical,
   Layers,
+  MoreVertical,
   Pencil,
   Pin,
   Plus,
@@ -134,6 +134,68 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
   const [dragOverProjectId, setDragOverProjectId] = useState<string | null>(null);
 
+  // Compact single-button row action menu (replaces crowded multi-icon strips)
+  const [openRowMenu, setOpenRowMenu] = useState<{
+    key: string;
+    type: 'folder' | 'project' | 'task';
+    id: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const rowMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openRowMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (rowMenuRef.current?.contains(target)) return;
+      if (target?.closest('[data-sidebar-menu-trigger="true"]')) return;
+      setOpenRowMenu(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenRowMenu(null);
+    };
+    const handleResize = () => setOpenRowMenu(null);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [openRowMenu]);
+
+  const toggleRowActionMenu = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    type: 'folder' | 'project' | 'task',
+    id: string
+  ) => {
+    e.stopPropagation();
+    const key = `${type}:${id}`;
+    if (openRowMenu?.key === key) {
+      setOpenRowMenu(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 196;
+    const estimatedHeight = type === 'task' ? 132 : type === 'folder' ? 240 : 272;
+    const margin = 8;
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const isRtl = document.documentElement.dir === 'rtl';
+
+    let left = isRtl ? rect.left : rect.right - menuWidth;
+    left = Math.max(margin, Math.min(left, viewportW - menuWidth - margin));
+
+    let top = rect.bottom + 4;
+    if (top + estimatedHeight > viewportH - margin) {
+      top = Math.max(margin, rect.top - estimatedHeight - 4);
+    }
+
+    setOpenRowMenu({ key, type, id, top, left });
+  };
+
   const toggleFolderExpand = (folderId: string) => {
     setExpandedFolders((prev) => ({ ...prev, [folderId]: !(prev[folderId] ?? true) }));
   };
@@ -172,6 +234,28 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
     }
     setEditingProjectId(null);
   };
+
+  const activeMenuFolder =
+    openRowMenu?.type === 'folder'
+      ? folders.find((f) => f.id === openRowMenu.id)
+      : undefined;
+  const activeMenuFolderIndex = activeMenuFolder
+    ? folders.findIndex((f) => f.id === activeMenuFolder.id)
+    : -1;
+  const activeMenuProject =
+    openRowMenu?.type === 'project'
+      ? projects.find((p) => p.id === openRowMenu.id)
+      : undefined;
+  const activeMenuSiblingProjects = activeMenuProject
+    ? projects.filter((p) => p.folderId === activeMenuProject.folderId)
+    : [];
+  const activeMenuProjectIndex = activeMenuProject
+    ? activeMenuSiblingProjects.findIndex((p) => p.id === activeMenuProject.id)
+    : -1;
+  const activeMenuTask =
+    openRowMenu?.type === 'task'
+      ? tasks.find((tsk) => tsk.id === openRowMenu.id)
+      : undefined;
 
   return (
     <aside
@@ -420,8 +504,13 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
       )}
 
       {/* Scrollable Hierarchy Tree: Folders -> Projects -> Tasks */}
-      <div className="flex-1 overflow-y-auto px-2.5 pb-6 space-y-1.5">
-        {folders.map((folder, folderIndex) => {
+      <div
+        onScroll={() => {
+          if (openRowMenu) setOpenRowMenu(null);
+        }}
+        className="flex-1 overflow-y-auto px-2 pb-6 space-y-1.5"
+      >
+        {folders.map((folder) => {
           const isFolderExpanded = expandedFolders[folder.id] ?? true;
           const isFolderSelected =
             selectedNode.type === 'folder' && selectedNode.id === folder.id;
@@ -437,6 +526,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             dragOverFolderId === folder.id &&
             draggedFolderId !== null &&
             draggedFolderId !== folder.id;
+          const isFolderMenuOpen = openRowMenu?.key === `folder:${folder.id}`;
 
           return (
             <div key={folder.id} className="space-y-1">
@@ -453,7 +543,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                       if (e.key === 'Enter') handleSaveFolderEdit(folder.id);
                       if (e.key === 'Escape') setEditingFolderId(null);
                     }}
-                    className="flex-1 h-7 px-2 text-xs rounded border border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    className="flex-1 min-w-0 h-7 px-2 text-xs rounded border border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   />
                   <button
                     type="button"
@@ -521,7 +611,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                     setDraggedFolderId(null);
                     setDragOverFolderId(null);
                   }}
-                  className={`group flex items-center justify-between rounded-xl px-1.5 py-1.5 transition-colors ${
+                  className={`group flex items-center justify-between gap-1 rounded-xl px-1.5 py-1.5 transition-colors ${
                     isDragOverFolder
                       ? 'ring-2 ring-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
                       : isFolderSelected
@@ -529,21 +619,12 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                       : 'text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70'
                   } ${isDraggingFolder ? 'opacity-50' : ''}`}
                 >
-                  <div className="flex items-center gap-0.5 min-w-0 flex-1">
-                    {canReorderFolders && (
-                      <span
-                        title={t.dragToReorder}
-                        aria-hidden="true"
-                        className="text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
-                      >
-                        <GripVertical className="w-3 h-3" />
-                      </span>
-                    )}
+                  <div className="flex items-center gap-1 min-w-0 flex-1">
                     <button
                       type="button"
                       onClick={() => toggleFolderExpand(folder.id)}
                       aria-label={`Toggle folder ${folderDisplayName}`}
-                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded shrink-0"
+                      className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded shrink-0 cursor-pointer"
                     >
                       {isFolderExpanded ? (
                         <ChevronDown className="w-3.5 h-3.5" />
@@ -555,95 +636,32 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                       type="button"
                       data-testid={`sidebar-folder-btn-${folder.id}`}
                       onClick={() => onSelectNode({ type: 'folder', id: folder.id })}
+                      title={folderDisplayName}
                       className="flex items-center gap-1.5 min-w-0 flex-1 text-start py-0.5 text-xs font-semibold cursor-pointer"
                     >
-                      <Folder className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span className="truncate">{folderDisplayName}</span>
+                      <Folder className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span className="line-clamp-2 break-words leading-snug">
+                        {folderDisplayName}
+                      </span>
                     </button>
                   </div>
 
-                  {/* Folder Quick Actions: Reorder, Add Project, Duplicate, Edit, Delete */}
-                  <div className="flex items-center gap-0.5 shrink-0 opacity-90 group-hover:opacity-100">
-                    {canReorderFolders && onReorderFolders && (
-                      <>
-                        <button
-                          type="button"
-                          data-testid={`sidebar-move-folder-up-btn-${folder.id}`}
-                          disabled={folderIndex === 0}
-                          onClick={() => {
-                            if (folderIndex > 0) {
-                              onReorderFolders(folder.id, folders[folderIndex - 1].id);
-                            }
-                          }}
-                          title={t.moveItemUp}
-                          aria-label={`${t.moveItemUp} ${folderDisplayName}`}
-                          className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded disabled:opacity-30 disabled:pointer-events-none opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`sidebar-move-folder-down-btn-${folder.id}`}
-                          disabled={folderIndex === folders.length - 1}
-                          onClick={() => {
-                            if (folderIndex < folders.length - 1) {
-                              onReorderFolders(folder.id, folders[folderIndex + 1].id);
-                            }
-                          }}
-                          title={t.moveItemDown}
-                          aria-label={`${t.moveItemDown} ${folderDisplayName}`}
-                          className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded disabled:opacity-30 disabled:pointer-events-none opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddingProjectForFolderId(folder.id);
-                        setExpandedFolders((prev) => ({ ...prev, [folder.id]: true }));
-                      }}
-                      title={t.addProject}
-                      aria-label={`${t.addProject} (${folderDisplayName})`}
-                      className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    {onDuplicateFolder && (
-                      <button
-                        type="button"
-                        data-testid={`sidebar-duplicate-folder-btn-${folder.id}`}
-                        onClick={() => onDuplicateFolder(folder.id)}
-                        title={t.duplicateFolderButton}
-                        aria-label={`${t.duplicateFolderButton} ${folderDisplayName}`}
-                        className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingFolderId(folder.id);
-                        setEditingFolderName(folderDisplayName);
-                      }}
-                      title={t.editFolder}
-                      aria-label={`${t.editFolder} ${folderDisplayName}`}
-                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteFolder(folder.id)}
-                      title={t.deleteFolder}
-                      aria-label={`${t.deleteFolder} ${folderDisplayName}`}
-                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
+                  {/* Single Compact Menu Button */}
+                  <button
+                    type="button"
+                    data-sidebar-menu-trigger="true"
+                    data-testid={`sidebar-folder-menu-btn-${folder.id}`}
+                    onClick={(e) => toggleRowActionMenu(e, 'folder', folder.id)}
+                    aria-label={`${t.editFolder} ${folderDisplayName}`}
+                    aria-expanded={isFolderMenuOpen}
+                    className={`w-6 h-6 inline-flex items-center justify-center rounded-md shrink-0 transition-colors cursor-pointer ${
+                      isFolderMenuOpen
+                        ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                    }`}
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 
@@ -651,7 +669,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
               {addingProjectForFolderId === folder.id && (
                 <form
                   onSubmit={(e) => handleAddProjectSubmit(e, folder.id)}
-                  className="ms-5 pe-1 py-1 flex items-center gap-1"
+                  className="ms-3 pe-1 py-1 flex items-center gap-1"
                 >
                   <input
                     type="text"
@@ -660,11 +678,11 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                     placeholder={t.projectNamePlaceholder}
                     aria-label={t.projectNamePlaceholder}
                     autoFocus
-                    className="flex-1 h-7 px-2 text-xs rounded border border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    className="flex-1 min-w-0 h-7 px-2 text-xs rounded border border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   />
                   <button
                     type="submit"
-                    className="h-7 px-2 bg-blue-600 text-white text-[11px] font-medium rounded"
+                    className="h-7 px-2 bg-blue-600 text-white text-[11px] font-medium rounded shrink-0"
                   >
                     {t.create}
                   </button>
@@ -675,7 +693,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                       setNewProjectName('');
                     }}
                     aria-label={t.cancel}
-                    className="p-1 text-slate-400 hover:text-slate-600"
+                    className="p-1 text-slate-400 hover:text-slate-600 shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -684,8 +702,8 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
 
               {/* Nested Projects inside Folder */}
               {isFolderExpanded && (
-                <div className="ms-4 ps-2 border-s border-slate-200 dark:border-slate-800 space-y-1">
-                  {folderProjects.map((project, projectIndex) => {
+                <div className="ms-2.5 ps-1.5 border-s border-slate-200 dark:border-slate-800 space-y-1">
+                  {folderProjects.map((project) => {
                     const isProjectExpanded = expandedProjects[project.id] ?? true;
                     const isProjectSelected =
                       selectedNode.type === 'project' && selectedNode.id === project.id;
@@ -702,6 +720,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                       dragOverProjectId === project.id &&
                       draggedProjectId !== null &&
                       draggedProjectId !== project.id;
+                    const isProjectMenuOpen = openRowMenu?.key === `project:${project.id}`;
 
                     return (
                       <div key={project.id} className="space-y-0.5">
@@ -717,7 +736,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 if (e.key === 'Enter') handleSaveProjectEdit(project.id);
                                 if (e.key === 'Escape') setEditingProjectId(null);
                               }}
-                              className="flex-1 h-7 px-2 text-xs rounded border border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                              className="flex-1 min-w-0 h-7 px-2 text-xs rounded border border-blue-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                             />
                             <button
                               type="button"
@@ -795,7 +814,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                               setDraggedProjectId(null);
                               setDragOverProjectId(null);
                             }}
-                            className={`group flex items-center justify-between rounded-lg px-1.5 py-1.5 transition-colors ${
+                            className={`group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1.5 transition-colors ${
                               isDragOverProject
                                 ? 'ring-2 ring-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
                                 : isProjectSelected
@@ -803,25 +822,12 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
                             } ${isDraggingProject ? 'opacity-50' : ''}`}
                           >
-                            <div className="flex items-center gap-0.5 min-w-0 flex-1">
-                              {canReorderProjects && (
-                                <span
-                                  title={t.dragToReorder}
-                                  aria-hidden="true"
-                                  className={`cursor-grab active:cursor-grabbing shrink-0 ${
-                                    isProjectSelected
-                                      ? 'text-blue-200/80'
-                                      : 'text-slate-300 dark:text-slate-600'
-                                  }`}
-                                >
-                                  <GripVertical className="w-3 h-3" />
-                                </span>
-                              )}
+                            <div className="flex items-center gap-1 min-w-0 flex-1">
                               <button
                                 type="button"
                                 onClick={() => toggleProjectExpand(project.id)}
                                 aria-label={`Toggle project ${projectDisplayName}`}
-                                className={`p-0.5 rounded shrink-0 ${
+                                className={`p-0.5 rounded shrink-0 cursor-pointer ${
                                   isProjectSelected
                                     ? 'text-blue-100'
                                     : 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
@@ -838,146 +844,42 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 onClick={() =>
                                   onSelectNode({ type: 'project', id: project.id })
                                 }
+                                title={projectDisplayName}
                                 className="flex items-center gap-1.5 min-w-0 flex-1 text-start text-xs cursor-pointer"
                               >
                                 <Layers className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                                <span className="truncate">{projectDisplayName}</span>
+                                <span className="line-clamp-2 break-words leading-snug">
+                                  {projectDisplayName}
+                                </span>
                               </button>
                             </div>
 
-                            {/* Project Quick Actions: Reorder, Add Task, Duplicate, Move, Edit, Delete */}
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {canReorderProjects && onReorderProjects && (
-                                <>
-                                  <button
-                                    type="button"
-                                    data-testid={`sidebar-move-project-up-btn-${project.id}`}
-                                    disabled={projectIndex === 0}
-                                    onClick={() => {
-                                      if (projectIndex > 0) {
-                                        onReorderProjects(
-                                          project.id,
-                                          folderProjects[projectIndex - 1].id
-                                        );
-                                      }
-                                    }}
-                                    title={t.moveItemUp}
-                                    aria-label={`${t.moveItemUp} ${projectDisplayName}`}
-                                    className={`p-1 rounded disabled:opacity-30 disabled:pointer-events-none opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer ${
-                                      isProjectSelected
-                                        ? 'text-blue-100 hover:text-white'
-                                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
-                                    }`}
-                                  >
-                                    <ArrowUp className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    data-testid={`sidebar-move-project-down-btn-${project.id}`}
-                                    disabled={projectIndex === folderProjects.length - 1}
-                                    onClick={() => {
-                                      if (projectIndex < folderProjects.length - 1) {
-                                        onReorderProjects(
-                                          project.id,
-                                          folderProjects[projectIndex + 1].id
-                                        );
-                                      }
-                                    }}
-                                    title={t.moveItemDown}
-                                    aria-label={`${t.moveItemDown} ${projectDisplayName}`}
-                                    className={`p-1 rounded disabled:opacity-30 disabled:pointer-events-none opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer ${
-                                      isProjectSelected
-                                        ? 'text-blue-100 hover:text-white'
-                                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
-                                    }`}
-                                  >
-                                    <ArrowDown className="w-3 h-3" />
-                                  </button>
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onOpenNewTaskForProject(folder.id, project.id)
-                                }
-                                title={t.addTask}
-                                aria-label={`${t.addTask} (${projectDisplayName})`}
-                                className={`p-1 rounded cursor-pointer ${
-                                  isProjectSelected
-                                    ? 'text-blue-100 hover:text-white'
-                                    : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
-                                }`}
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                              {onDuplicateProject && (
-                                <button
-                                  type="button"
-                                  data-testid={`sidebar-duplicate-project-btn-${project.id}`}
-                                  onClick={() => onDuplicateProject(project.id)}
-                                  title={t.duplicateProjectButton}
-                                  aria-label={`${t.duplicateProjectButton} ${projectDisplayName}`}
-                                  className={`p-1 rounded opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer ${
-                                    isProjectSelected
-                                      ? 'text-blue-100 hover:text-white'
-                                      : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
-                                  }`}
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              )}
-                              {onMoveProject && (
-                                <button
-                                  type="button"
-                                  data-testid={`sidebar-move-project-btn-${project.id}`}
-                                  onClick={() => onMoveProject(project.id)}
-                                  title={t.moveGroupButton}
-                                  aria-label={`${t.moveGroupButton} ${projectDisplayName}`}
-                                  className={`p-1 rounded cursor-pointer ${
-                                    isProjectSelected
-                                      ? 'text-blue-100 hover:text-white'
-                                      : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
-                                  }`}
-                                >
-                                  <ArrowRightLeft className="w-3 h-3" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingProjectId(project.id);
-                                  setEditingProjectName(projectDisplayName);
-                                }}
-                                title={t.editProject}
-                                aria-label={`${t.editProject} ${projectDisplayName}`}
-                                className={`p-1 rounded cursor-pointer ${
-                                  isProjectSelected
-                                    ? 'text-blue-100 hover:text-white'
-                                    : 'text-slate-400 hover:text-slate-700 dark:hover:text-white'
-                                }`}
-                              >
-                                <Pencil className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteProject(project.id)}
-                                title={t.deleteProject}
-                                aria-label={`${t.deleteProject} ${projectDisplayName}`}
-                                className={`p-1 rounded cursor-pointer ${
-                                  isProjectSelected
-                                    ? 'text-blue-100 hover:text-red-200'
-                                    : 'text-slate-400 hover:text-red-600 dark:hover:text-red-400'
-                                }`}
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
+                            {/* Single Compact Menu Button */}
+                            <button
+                              type="button"
+                              data-sidebar-menu-trigger="true"
+                              data-testid={`sidebar-project-menu-btn-${project.id}`}
+                              onClick={(e) => toggleRowActionMenu(e, 'project', project.id)}
+                              aria-label={`${t.editProject} ${projectDisplayName}`}
+                              aria-expanded={isProjectMenuOpen}
+                              className={`w-6 h-6 inline-flex items-center justify-center rounded-md shrink-0 transition-colors cursor-pointer ${
+                                isProjectSelected
+                                  ? isProjectMenuOpen
+                                    ? 'bg-white/25 text-white'
+                                    : 'text-blue-100 hover:text-white hover:bg-white/15'
+                                  : isProjectMenuOpen
+                                  ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                              }`}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         )}
 
                         {/* Nested Tasks inside Project */}
                         {isProjectExpanded && projectTasks.length > 0 && (
-                          <div className="ms-4 ps-2 border-s border-slate-200/80 dark:border-slate-800 space-y-0.5 py-0.5">
+                          <div className="ms-2.5 ps-1.5 border-s border-slate-200/80 dark:border-slate-800 space-y-0.5 py-0.5">
                             {projectTasks.map((tsk) => {
                               const isTaskSelected =
                                 selectedNode.type === 'task' && selectedNode.id === tsk.id;
@@ -987,11 +889,12 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 tsk.localizedTitle,
                                 lang
                               );
+                              const isTaskMenuOpen = openRowMenu?.key === `task:${tsk.id}`;
 
                               return (
                                 <div
                                   key={tsk.id}
-                                  className={`group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                                  className={`group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1.5 text-xs transition-colors ${
                                     isTaskSelected
                                       ? 'bg-blue-600 text-white font-medium'
                                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
@@ -1002,12 +905,15 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                     onClick={() =>
                                       onSelectNode({ type: 'task', id: tsk.id })
                                     }
+                                    title={taskDisplayTitle}
                                     className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
                                   >
                                     <CheckSquare className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                                    <span className="truncate">{taskDisplayTitle}</span>
+                                    <span className="line-clamp-2 break-words leading-snug">
+                                      {taskDisplayTitle}
+                                    </span>
                                   </button>
-                                  <div className="flex items-center gap-1 shrink-0">
+                                  <div className="flex items-center gap-0.5 shrink-0">
                                     <span
                                       className={`font-mono tabular-nums text-[10px] ${
                                         isTaskSelected
@@ -1017,49 +923,24 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                     >
                                       {prog}%
                                     </span>
-                                    {onDuplicateTask && (
-                                      <button
-                                        type="button"
-                                        data-testid={`sidebar-duplicate-task-btn-${tsk.id}`}
-                                        onClick={() => onDuplicateTask(tsk.id)}
-                                        title={t.duplicateTaskButton}
-                                        aria-label={`${t.duplicateTaskButton} ${taskDisplayTitle}`}
-                                        className={`p-1 rounded opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer ${
-                                          isTaskSelected
-                                            ? 'text-blue-100 hover:text-white'
-                                            : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
-                                        }`}
-                                      >
-                                        <Copy className="w-3 h-3" />
-                                      </button>
-                                    )}
-                                    {onMoveTask && (
-                                      <button
-                                        type="button"
-                                        data-testid={`sidebar-move-task-btn-${tsk.id}`}
-                                        onClick={() => onMoveTask(tsk.id)}
-                                        title={t.moveTaskButton}
-                                        aria-label={`${t.moveTaskButton} ${taskDisplayTitle}`}
-                                        className={`p-1 rounded opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity cursor-pointer ${
-                                          isTaskSelected
-                                            ? 'text-blue-100 hover:text-white'
-                                            : 'text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
-                                        }`}
-                                      >
-                                        <ArrowRightLeft className="w-3 h-3" />
-                                      </button>
-                                    )}
                                     <button
                                       type="button"
-                                      onClick={() => onDeleteTask(tsk.id)}
-                                      aria-label={`${t.deleteTask} ${taskDisplayTitle}`}
-                                      className={`p-1 rounded opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity ${
+                                      data-sidebar-menu-trigger="true"
+                                      data-testid={`sidebar-task-menu-btn-${tsk.id}`}
+                                      onClick={(e) => toggleRowActionMenu(e, 'task', tsk.id)}
+                                      aria-label={`${t.edit} ${taskDisplayTitle}`}
+                                      aria-expanded={isTaskMenuOpen}
+                                      className={`w-5 h-5 inline-flex items-center justify-center rounded shrink-0 transition-colors cursor-pointer ${
                                         isTaskSelected
-                                          ? 'text-blue-100 hover:text-white'
-                                          : 'text-slate-400 hover:text-red-600'
+                                          ? isTaskMenuOpen
+                                            ? 'bg-white/25 text-white'
+                                            : 'text-blue-100 hover:text-white hover:bg-white/15'
+                                          : isTaskMenuOpen
+                                          ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                                          : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
                                       }`}
                                     >
-                                      <Trash2 className="w-3 h-3" />
+                                      <MoreVertical className="w-3 h-3" />
                                     </button>
                                   </div>
                                 </div>
@@ -1076,6 +957,302 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
           );
         })}
       </div>
+
+      {/* Floating Context Action Menu for Folder / Project / Task */}
+      {openRowMenu && (
+        <div
+          ref={rowMenuRef}
+          role="menu"
+          data-testid="sidebar-row-action-menu"
+          style={{ top: `${openRowMenu.top}px`, left: `${openRowMenu.left}px` }}
+          className="fixed z-50 w-48 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl text-xs"
+        >
+          {activeMenuFolder && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAddingProjectForFolderId(activeMenuFolder.id);
+                  setExpandedFolders((prev) => ({ ...prev, [activeMenuFolder.id]: true }));
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="truncate">{t.addProject}</span>
+              </button>
+              {onReorderFolders && folders.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-move-folder-up-btn-${activeMenuFolder.id}`}
+                    disabled={activeMenuFolderIndex <= 0}
+                    onClick={() => {
+                      if (activeMenuFolderIndex > 0) {
+                        onReorderFolders(
+                          activeMenuFolder.id,
+                          folders[activeMenuFolderIndex - 1].id
+                        );
+                      }
+                      setOpenRowMenu(null);
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{t.moveItemUp}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-move-folder-down-btn-${activeMenuFolder.id}`}
+                    disabled={
+                      activeMenuFolderIndex < 0 || activeMenuFolderIndex >= folders.length - 1
+                    }
+                    onClick={() => {
+                      if (
+                        activeMenuFolderIndex >= 0 &&
+                        activeMenuFolderIndex < folders.length - 1
+                      ) {
+                        onReorderFolders(
+                          activeMenuFolder.id,
+                          folders[activeMenuFolderIndex + 1].id
+                        );
+                      }
+                      setOpenRowMenu(null);
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{t.moveItemDown}</span>
+                  </button>
+                </>
+              )}
+              {onDuplicateFolder && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-duplicate-folder-btn-${activeMenuFolder.id}`}
+                  onClick={() => {
+                    onDuplicateFolder(activeMenuFolder.id);
+                    setOpenRowMenu(null);
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="truncate">{t.duplicateFolderButton}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const displayName = resolveLocalizedText(
+                    activeMenuFolder.name,
+                    activeMenuFolder.localizedName,
+                    lang
+                  );
+                  setEditingFolderId(activeMenuFolder.id);
+                  setEditingFolderName(displayName);
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">{t.editFolder}</span>
+              </button>
+              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDeleteFolder(activeMenuFolder.id);
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.deleteFolder}</span>
+              </button>
+            </>
+          )}
+
+          {activeMenuProject && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onOpenNewTaskForProject(activeMenuProject.folderId, activeMenuProject.id);
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="truncate">{t.addTask}</span>
+              </button>
+              {onReorderProjects && activeMenuSiblingProjects.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-move-project-up-btn-${activeMenuProject.id}`}
+                    disabled={activeMenuProjectIndex <= 0}
+                    onClick={() => {
+                      if (activeMenuProjectIndex > 0) {
+                        onReorderProjects(
+                          activeMenuProject.id,
+                          activeMenuSiblingProjects[activeMenuProjectIndex - 1].id
+                        );
+                      }
+                      setOpenRowMenu(null);
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{t.moveItemUp}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-move-project-down-btn-${activeMenuProject.id}`}
+                    disabled={
+                      activeMenuProjectIndex < 0 ||
+                      activeMenuProjectIndex >= activeMenuSiblingProjects.length - 1
+                    }
+                    onClick={() => {
+                      if (
+                        activeMenuProjectIndex >= 0 &&
+                        activeMenuProjectIndex < activeMenuSiblingProjects.length - 1
+                      ) {
+                        onReorderProjects(
+                          activeMenuProject.id,
+                          activeMenuSiblingProjects[activeMenuProjectIndex + 1].id
+                        );
+                      }
+                      setOpenRowMenu(null);
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{t.moveItemDown}</span>
+                  </button>
+                </>
+              )}
+              {onDuplicateProject && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-duplicate-project-btn-${activeMenuProject.id}`}
+                  onClick={() => {
+                    onDuplicateProject(activeMenuProject.id);
+                    setOpenRowMenu(null);
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="truncate">{t.duplicateProjectButton}</span>
+                </button>
+              )}
+              {onMoveProject && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-move-project-btn-${activeMenuProject.id}`}
+                  onClick={() => {
+                    onMoveProject(activeMenuProject.id);
+                    setOpenRowMenu(null);
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span className="truncate">{t.moveGroupButton}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const displayName = resolveLocalizedText(
+                    activeMenuProject.name,
+                    activeMenuProject.localizedName,
+                    lang
+                  );
+                  setEditingProjectId(activeMenuProject.id);
+                  setEditingProjectName(displayName);
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span className="truncate">{t.editProject}</span>
+              </button>
+              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDeleteProject(activeMenuProject.id);
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.deleteProject}</span>
+              </button>
+            </>
+          )}
+
+          {activeMenuTask && (
+            <>
+              {onDuplicateTask && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-duplicate-task-btn-${activeMenuTask.id}`}
+                  onClick={() => {
+                    onDuplicateTask(activeMenuTask.id);
+                    setOpenRowMenu(null);
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="truncate">{t.duplicateTaskButton}</span>
+                </button>
+              )}
+              {onMoveTask && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-move-task-btn-${activeMenuTask.id}`}
+                  onClick={() => {
+                    onMoveTask(activeMenuTask.id);
+                    setOpenRowMenu(null);
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span className="truncate">{t.moveTaskButton}</span>
+                </button>
+              )}
+              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDeleteTask(activeMenuTask.id);
+                  setOpenRowMenu(null);
+                }}
+                className="w-full px-3 py-2 flex items-center gap-2 text-start text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.deleteTask}</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </aside>
   );
 };
