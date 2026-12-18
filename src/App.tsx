@@ -69,6 +69,7 @@ import {
   moveTodoToTrash,
   moveUpdateToTrash,
   removeTagFromTask,
+  reorderTodosInTask,
   rescheduleTaskDueDate,
   restoreTrashItem,
   searchWorkspace,
@@ -951,6 +952,21 @@ export default function App() {
         }
       );
     });
+  };
+
+  const handleReorderTodos = (
+    taskId: string,
+    sourceTodoId: string,
+    targetTodoId: string
+  ) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((tsk) =>
+        tsk.id === taskId
+          ? reorderTodosInTask(tsk, sourceTodoId, targetTodoId)
+          : tsk
+      ),
+    }));
   };
 
   const handleToggleTodo = (taskId: string, todoId: string) => {
@@ -1955,6 +1971,7 @@ export default function App() {
               }
               onAddTodo={handleAddTodo}
               onEditTodo={handleEditTodo}
+              onReorderTodos={handleReorderTodos}
               onToggleTodo={handleToggleTodo}
               onDeleteTodo={handleDeleteTodo}
               onAddSubTodo={handleAddSubTodo}

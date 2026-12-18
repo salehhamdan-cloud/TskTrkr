@@ -236,6 +236,9 @@ export interface TranslationDictionary {
   itemRestoredToast: string;
   itemMovedToTrashToast: string;
   todoTypeLabel: string;
+  moveTodoUp: string;
+  moveTodoDown: string;
+  dragTodoToReorder: string;
   subTodoTypeLabel: string;
   updateTypeLabel: string;
   attachmentTypeLabel: string;
@@ -651,6 +654,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     itemRestoredToast: 'Item restored from Trash',
     itemMovedToTrashToast: 'Moved to Trash',
     todoTypeLabel: 'To-Do',
+    moveTodoUp: 'Move up',
+    moveTodoDown: 'Move down',
+    dragTodoToReorder: 'Drag to reorder',
     subTodoTypeLabel: 'Sub-task',
     updateTypeLabel: 'Update',
     attachmentTypeLabel: 'Attachment',
@@ -1055,6 +1061,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     itemRestoredToast: 'تمت استعادة العنصر من سلة المحذوفات',
     itemMovedToTrashToast: 'تم النقل إلى سلة المحذوفات',
     todoTypeLabel: 'عنصر قائمة',
+    moveTodoUp: 'تحريك للأعلى',
+    moveTodoDown: 'تحريك للأسفل',
+    dragTodoToReorder: 'اسحب لإعادة الترتيب',
     subTodoTypeLabel: 'مهمة فرعية',
     updateTypeLabel: 'تحديث',
     attachmentTypeLabel: 'مرفق',
@@ -1459,6 +1468,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     itemRestoredToast: 'הפריט שוחזר מסל המיחזור',
     itemMovedToTrashToast: 'הועבר לסל המיחזור',
     todoTypeLabel: 'מטלה',
+    moveTodoUp: 'הזז למעלה',
+    moveTodoDown: 'הזז למטה',
+    dragTodoToReorder: 'גרור לשינוי סדר',
     subTodoTypeLabel: 'תת-משימה',
     updateTypeLabel: 'עדכון',
     attachmentTypeLabel: 'קובץ מצורף',

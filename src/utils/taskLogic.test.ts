@@ -21,6 +21,7 @@ import {
   removePhotoFromUpdateInTask,
   removeProject,
   removeTodoFromTask,
+  reorderTodosInTask,
   resolveFilePreviewKind,
   searchWorkspace,
   toggleTodoInTask,
@@ -1122,4 +1123,34 @@ test('Pinning, custom color tags, batch actions, and CSV report builder work acc
   assert.equal(state.tasks.length, 0);
   assert.equal(state.trash?.length, 2);
 });
+
+test('reorderTodosInTask moves checklist items cleanly without altering other task data', () => {
+  const task = makeMockTask({
+    todos: [
+      { id: 't1', title: 'First', completed: false, createdAt: '2026-11-08T09:00:00Z' },
+      { id: 't2', title: 'Second', completed: true, createdAt: '2026-11-08T10:00:00Z' },
+      { id: 't3', title: 'Third', completed: false, createdAt: '2026-11-08T11:00:00Z' },
+    ],
+  });
+
+  // Move last item to first position
+  const movedUp = reorderTodosInTask(task, 't3', 't1', '2026-12-18T12:00:00Z');
+  assert.deepEqual(
+    movedUp.todos.map((td) => td.id),
+    ['t3', 't1', 't2']
+  );
+  assert.equal(movedUp.updatedAt, '2026-12-18T12:00:00Z');
+
+  // Move first item down to second position
+  const movedDown = reorderTodosInTask(movedUp, 't3', 't1', '2026-12-18T12:01:00Z');
+  assert.deepEqual(
+    movedDown.todos.map((td) => td.id),
+    ['t1', 't3', 't2']
+  );
+
+  // No-op when IDs are identical or missing
+  assert.equal(reorderTodosInTask(movedDown, 't1', 't1'), movedDown);
+  assert.equal(reorderTodosInTask(movedDown, 'missing', 't1'), movedDown);
+});
+
 

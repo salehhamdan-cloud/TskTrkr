@@ -1,7 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRightLeft,
+  ArrowUp,
   ArrowUpDown,
   BookmarkPlus,
   Calendar,
@@ -14,6 +16,7 @@ import {
   Eye,
   FileDown,
   FileText,
+  GripVertical,
   Image as ImageIcon,
   Pencil,
   PenTool,
@@ -66,6 +69,7 @@ interface TaskDetailPanelProps {
     photos?: Omit<TaskAttachment, 'id' | 'addedAt'>[]
   ) => void;
   onEditTodo: (taskId: string, todoId: string, newTitle: string) => void;
+  onReorderTodos?: (taskId: string, sourceTodoId: string, targetTodoId: string) => void;
   onToggleTodo: (taskId: string, todoId: string) => void;
   onDeleteTodo: (taskId: string, todoId: string) => void;
   onAddSubTodo?: (taskId: string, todoId: string, title: string) => void;
@@ -175,6 +179,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onBackToProject,
   onAddTodo,
   onEditTodo,
+  onReorderTodos,
   onToggleTodo,
   onDeleteTodo,
   onAddSubTodo,
@@ -226,6 +231,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [todoFilter, setTodoFilter] = useState<'all' | 'active' | 'completed'>('all');
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const [editingTodoTitle, setEditingTodoTitle] = useState('');
+  const [draggedTodoId, setDraggedTodoId] = useState<string | null>(null);
+  const [dragOverTodoId, setDragOverTodoId] = useState<string | null>(null);
   const [activeTodoPhotoUploadId, setActiveTodoPhotoUploadId] = useState<string | null>(
     null
   );
@@ -1326,16 +1333,67 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   </div>
                 ) : (
                   <ul className="space-y-2">
-                    {filteredTodos.map((todo) => {
+                    {filteredTodos.map((todo, todoIndex) => {
                       const todoText = resolveLocalizedText(
                         todo.title,
                         todo.localizedTitle,
                         lang
                       );
+                      const canReorder =
+                        Boolean(onReorderTodos) &&
+                        todoSort === 'default' &&
+                        filteredTodos.length > 1;
+                      const isDragging = draggedTodoId === todo.id;
+                      const isDragOver =
+                        dragOverTodoId === todo.id &&
+                        draggedTodoId !== null &&
+                        draggedTodoId !== todo.id;
                       return (
                         <li
                           key={todo.id}
-                          className="px-3.5 py-3 rounded-xl border border-blue-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400 dark:hover:border-blue-700 transition-colors"
+                          data-testid={`todo-item-${todo.id}`}
+                          draggable={canReorder && editingTodoId !== todo.id}
+                          onDragStart={(e) => {
+                            if (!canReorder || editingTodoId === todo.id) return;
+                            setDraggedTodoId(todo.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', todo.id);
+                          }}
+                          onDragOver={(e) => {
+                            if (!canReorder || !draggedTodoId || draggedTodoId === todo.id) {
+                              return;
+                            }
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverTodoId !== todo.id) {
+                              setDragOverTodoId(todo.id);
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverTodoId === todo.id) {
+                              setDragOverTodoId(null);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            if (!canReorder || !onReorderTodos) return;
+                            e.preventDefault();
+                            const sourceId =
+                              draggedTodoId || e.dataTransfer.getData('text/plain');
+                            if (sourceId && sourceId !== todo.id) {
+                              onReorderTodos(task.id, sourceId, todo.id);
+                            }
+                            setDraggedTodoId(null);
+                            setDragOverTodoId(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedTodoId(null);
+                            setDragOverTodoId(null);
+                          }}
+                          className={`px-3.5 py-3 rounded-xl border bg-white dark:bg-slate-900 transition-colors ${
+                            isDragOver
+                              ? 'border-blue-500 ring-2 ring-blue-500/30 bg-blue-50/40 dark:bg-blue-950/30'
+                              : 'border-blue-200/80 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-700'
+                          } ${isDragging ? 'opacity-50' : ''}`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             {editingTodoId === todo.id ? (
@@ -1372,6 +1430,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                             ) : (
                               <>
                                 <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                  {canReorder && (
+                                    <span
+                                      title={t.dragTodoToReorder}
+                                      aria-hidden="true"
+                                      className="p-0.5 -ms-1 text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
+                                    >
+                                      <GripVertical className="w-3.5 h-3.5" />
+                                    </span>
+                                  )}
                                   {todo.subTodos && todo.subTodos.length > 0 ? (
                                     <button
                                       type="button"
@@ -1418,6 +1485,48 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   </label>
                                 </div>
                                 <div className="flex items-center gap-1 shrink-0">
+                                  {canReorder && onReorderTodos && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        data-testid={`todo-move-up-${todo.id}`}
+                                        disabled={todoIndex === 0}
+                                        onClick={() => {
+                                          if (todoIndex > 0) {
+                                            onReorderTodos(
+                                              task.id,
+                                              todo.id,
+                                              filteredTodos[todoIndex - 1].id
+                                            );
+                                          }
+                                        }}
+                                        title={t.moveTodoUp}
+                                        aria-label={`${t.moveTodoUp} ${todoText}`}
+                                        className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-30 disabled:pointer-events-none rounded cursor-pointer"
+                                      >
+                                        <ArrowUp className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-testid={`todo-move-down-${todo.id}`}
+                                        disabled={todoIndex === filteredTodos.length - 1}
+                                        onClick={() => {
+                                          if (todoIndex < filteredTodos.length - 1) {
+                                            onReorderTodos(
+                                              task.id,
+                                              todo.id,
+                                              filteredTodos[todoIndex + 1].id
+                                            );
+                                          }
+                                        }}
+                                        title={t.moveTodoDown}
+                                        aria-label={`${t.moveTodoDown} ${todoText}`}
+                                        className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-30 disabled:pointer-events-none rounded cursor-pointer"
+                                      >
+                                        <ArrowDown className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {

@@ -465,6 +465,33 @@ export function editTodoInTask(
 }
 
 /**
+ * Reorders a task's to-do list by moving sourceTodoId to the position of targetTodoId.
+ */
+export function reorderTodosInTask(
+  task: TaskItem,
+  sourceTodoId: string,
+  targetTodoId: string,
+  nowIso = new Date().toISOString()
+): TaskItem {
+  if (!sourceTodoId || !targetTodoId || sourceTodoId === targetTodoId) {
+    return task;
+  }
+  const fromIndex = task.todos.findIndex((item) => item.id === sourceTodoId);
+  const toIndex = task.todos.findIndex((item) => item.id === targetTodoId);
+  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
+    return task;
+  }
+  const nextTodos = [...task.todos];
+  const [moved] = nextTodos.splice(fromIndex, 1);
+  nextTodos.splice(toIndex, 0, moved);
+  return {
+    ...task,
+    todos: nextTodos,
+    updatedAt: nowIso,
+  };
+}
+
+/**
  * Toggles a specific to-do item's completion state within a task.
  * If the to-do has sub-todos, toggling it also sets all its sub-todos to the same state.
  */
