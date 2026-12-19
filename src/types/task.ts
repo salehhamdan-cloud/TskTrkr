@@ -328,6 +328,8 @@ export interface WorkspaceFileEntry {
   taskId: string;
   taskTitle: string;
   taskStatus: TaskStatus;
+  workspaceFolderId?: string;
+  workspaceFolderName?: string;
   projectId?: string;
   projectName: string;
   folderId?: string;
@@ -348,6 +350,8 @@ export interface WorkspaceTaskFolderEntry {
   createdAt: string;
   taskId: string;
   taskTitle: string;
+  workspaceFolderId?: string;
+  workspaceFolderName?: string;
   projectId?: string;
   projectName: string;
   fileCount: number;
@@ -355,4 +359,5 @@ export interface WorkspaceTaskFolderEntry {
   source: 'active' | 'archived';
   isCompletedArchiveFolder?: boolean;
 }
+
 

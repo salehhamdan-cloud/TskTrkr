@@ -2235,6 +2235,7 @@ export default function App() {
 
           {selectedNode.type === 'files' && (
             <FilesLibraryView
+              folders={workspace.folders}
               tasks={workspace.tasks}
               projects={workspace.projects}
               lang={lang}

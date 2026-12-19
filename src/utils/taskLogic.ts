@@ -3721,13 +3721,18 @@ export function collectTaskArchivedFiles(task: TaskItem): TaskArchivedFileEntry[
 export function collectWorkspaceFilesAndFolders(
   tasks: TaskItem[],
   projects: ProjectGroupItem[],
-  lang: LanguageCode
+  lang: LanguageCode,
+  workspaceFolders: FolderItem[] = []
 ): {
   files: WorkspaceFileEntry[];
   folders: WorkspaceTaskFolderEntry[];
 } {
+  const projectById = new Map(projects.map((p) => [p.id, p]));
   const projectNameById = new Map(
     projects.map((p) => [p.id, resolveLocalizedText(p.name, p.localizedName, lang)])
+  );
+  const workspaceFolderNameById = new Map(
+    workspaceFolders.map((wf) => [wf.id, resolveLocalizedText(wf.name, wf.localizedName, lang)])
   );
 
   const files: WorkspaceFileEntry[] = [];
@@ -3735,8 +3740,13 @@ export function collectWorkspaceFilesAndFolders(
 
   for (const task of tasks) {
     const taskTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
+    const projectObj = task.projectId ? projectById.get(task.projectId) : undefined;
     const projectName =
       (task.projectId && projectNameById.get(task.projectId)) || task.project || '';
+    const workspaceFolderId = task.folderId || projectObj?.folderId;
+    const workspaceFolderName = workspaceFolderId
+      ? workspaceFolderNameById.get(workspaceFolderId) || ''
+      : '';
     const activeTaskFolders = task.attachmentFolders || [];
     const activeFolderMap = new Map(activeTaskFolders.map((f) => [f.id, f]));
 
@@ -3752,6 +3762,8 @@ export function collectWorkspaceFilesAndFolders(
         taskId: task.id,
         taskTitle,
         taskStatus: task.status,
+        workspaceFolderId,
+        workspaceFolderName,
         projectId: task.projectId,
         projectName,
         folderId: folder ? `${task.id}:${folder.id}` : undefined,
@@ -3775,6 +3787,8 @@ export function collectWorkspaceFilesAndFolders(
           taskId: task.id,
           taskTitle,
           taskStatus: task.status,
+          workspaceFolderId,
+          workspaceFolderName,
           projectId: task.projectId,
           projectName,
           addedAt: ph.addedAt || td.createdAt || task.updatedAt,
@@ -3794,6 +3808,8 @@ export function collectWorkspaceFilesAndFolders(
           taskId: task.id,
           taskTitle,
           taskStatus: task.status,
+          workspaceFolderId,
+          workspaceFolderName,
           projectId: task.projectId,
           projectName,
           addedAt: ph.addedAt || upd.timestamp || task.updatedAt,
@@ -3825,6 +3841,8 @@ export function collectWorkspaceFilesAndFolders(
         createdAt: fld.createdAt,
         taskId: task.id,
         taskTitle,
+        workspaceFolderId,
+        workspaceFolderName,
         projectId: task.projectId,
         projectName,
         fileCount: folderFiles.length,
@@ -3850,6 +3868,8 @@ export function collectWorkspaceFilesAndFolders(
           taskId: task.id,
           taskTitle,
           taskStatus: entry.status,
+          workspaceFolderId,
+          workspaceFolderName,
           projectId: task.projectId,
           projectName,
           folderId: fld ? `${task.id}:ren:${entry.id}:${fld.id}` : undefined,
@@ -3875,6 +3895,8 @@ export function collectWorkspaceFilesAndFolders(
             taskId: task.id,
             taskTitle,
             taskStatus: entry.status,
+            workspaceFolderId,
+            workspaceFolderName,
             projectId: task.projectId,
             projectName,
             renewalCycleNumber: entry.cycleNumber,
@@ -3896,6 +3918,8 @@ export function collectWorkspaceFilesAndFolders(
             taskId: task.id,
             taskTitle,
             taskStatus: entry.status,
+            workspaceFolderId,
+            workspaceFolderName,
             projectId: task.projectId,
             projectName,
             renewalCycleNumber: entry.cycleNumber,
@@ -3933,6 +3957,8 @@ export function collectWorkspaceFilesAndFolders(
           createdAt: fld.createdAt,
           taskId: task.id,
           taskTitle,
+          workspaceFolderId,
+          workspaceFolderName,
           projectId: task.projectId,
           projectName,
           fileCount: folderFiles.length,
@@ -3945,6 +3971,79 @@ export function collectWorkspaceFilesAndFolders(
   }
 
   return { files, folders };
+}
+
+export interface WorkspaceFilesFilterCriteria {
+  listId?: string; // Workspace FolderItem id ('all' or specific id)
+  groupId?: string; // ProjectGroupItem id ('all' or specific id)
+  taskId?: string; // TaskItem id ('all' or specific id)
+  folderName?: string; // Exact task folder name ('all', 'unfiled', or normalized folder name)
+  source?: 'all' | 'active' | 'archived';
+  category?: 'all' | WorkspaceFileCategory;
+  searchQuery?: string;
+}
+
+/**
+ * Filters workspace file entries by List (workspace folder), Group (project),
+ * Task, Task Folder Name (matches exact folder or any ancestor folder in its path),
+ * Source (active/archived), File Category, and free-text search.
+ */
+export function filterWorkspaceFiles(
+  files: WorkspaceFileEntry[],
+  criteria: WorkspaceFilesFilterCriteria
+): WorkspaceFileEntry[] {
+  const {
+    listId = 'all',
+    groupId = 'all',
+    taskId = 'all',
+    folderName = 'all',
+    source = 'all',
+    category = 'all',
+    searchQuery = '',
+  } = criteria;
+  const q = searchQuery.trim().toLowerCase();
+  const normalizedFolderFilter =
+    folderName && folderName !== 'all' && folderName !== 'unfiled'
+      ? folderName.trim().toLowerCase()
+      : '';
+
+  return files.filter((entry) => {
+    if (source !== 'all' && entry.source !== source) return false;
+    if (category !== 'all' && entry.category !== category) return false;
+    if (listId !== 'all' && entry.workspaceFolderId !== listId) return false;
+    if (groupId !== 'all' && entry.projectId !== groupId) return false;
+    if (taskId !== 'all' && entry.taskId !== taskId) return false;
+
+    if (folderName === 'unfiled') {
+      if (entry.folderId || entry.folderName) return false;
+    } else if (normalizedFolderFilter) {
+      const pathSegments = (entry.folderPath || entry.folderName || '')
+        .split('/')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const exactPath = (entry.folderPath || '').trim().toLowerCase();
+      const matchesSegment = pathSegments.includes(normalizedFolderFilter);
+      const matchesPath = exactPath === normalizedFolderFilter;
+      if (!matchesSegment && !matchesPath) return false;
+    }
+
+    if (q) {
+      const haystack = [
+        entry.attachment.name,
+        entry.attachment.caption || '',
+        entry.folderName || '',
+        entry.folderPath || '',
+        entry.taskTitle,
+        entry.projectName,
+        entry.workspaceFolderName || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+
+    return true;
+  });
 }
 
 export function sortWorkspaceFiles(
@@ -3981,6 +4080,7 @@ export function sortWorkspaceFiles(
     }
   });
 }
+
 
 
 

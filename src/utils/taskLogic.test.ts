@@ -27,6 +27,7 @@ import {
   editUpdateInTask,
   ensureCompletedTaskFilesSubfolder,
   filterTasksForPdfExport,
+  filterWorkspaceFiles,
   formatFileSize,
   getAttachmentFolderDescendantIds,
   getAttachmentFolderPath,
@@ -2487,6 +2488,179 @@ test('nested task sub-folders, automatic completed-task subfolders (<Task Name> 
     'Alpha Boiler Check'
   );
 });
+
+test('collectWorkspaceFilesAndFolders includes workspace List/Group info and filterWorkspaceFiles filters by list, group, task, folder name, and unfiled', () => {
+  const workspaceFolders = [
+    { id: 'list-ops', name: 'Operations', createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'list-fin', name: 'Finance', createdAt: '2026-12-01T00:00:00Z' },
+  ];
+  const projects = [
+    {
+      id: 'grp-maint',
+      folderId: 'list-ops',
+      name: 'Building Maintenance',
+      description: '',
+      createdAt: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 'grp-hvac',
+      folderId: 'list-ops',
+      name: 'HVAC Systems',
+      description: '',
+      createdAt: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 'grp-billing',
+      folderId: 'list-fin',
+      name: 'Vendor Billing',
+      description: '',
+      createdAt: '2026-12-01T00:00:00Z',
+    },
+  ];
+
+  const t1 = makeMockTask({
+    id: 'tsk-ops-1',
+    folderId: 'list-ops',
+    projectId: 'grp-maint',
+    project: 'Building Maintenance',
+    title: 'Roof Inspection',
+    attachmentFolders: [
+      { id: 'f-parent', name: 'Compliance', createdAt: '2026-12-02T00:00:00Z' },
+      {
+        id: 'f-child',
+        name: 'Permits',
+        parentFolderId: 'f-parent',
+        createdAt: '2026-12-02T01:00:00Z',
+      },
+    ],
+    attachments: [
+      {
+        id: 'a1',
+        name: 'city-permit.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 1200,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        folderId: 'f-child',
+        addedAt: '2026-12-05T10:00:00Z',
+      },
+      {
+        id: 'a2',
+        name: 'roof-photo.jpg',
+        type: 'photo',
+        mimeType: 'image/jpeg',
+        sizeBytes: 3400,
+        url: 'data:image/jpeg;base64,AAAA',
+        addedAt: '2026-12-06T10:00:00Z',
+      },
+    ],
+  });
+
+  const t2 = makeMockTask({
+    id: 'tsk-hvac-1',
+    // Omit folderId to verify fallback resolution through project.folderId
+    folderId: undefined,
+    projectId: 'grp-hvac',
+    project: 'HVAC Systems',
+    title: 'Chiller Service',
+    attachmentFolders: [
+      { id: 'f-inv-1', name: 'Invoices', createdAt: '2026-12-03T00:00:00Z' },
+    ],
+    attachments: [
+      {
+        id: 'a3',
+        name: 'chiller-invoice.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 2100,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        folderId: 'f-inv-1',
+        addedAt: '2026-12-07T10:00:00Z',
+      },
+    ],
+  });
+
+  const t3 = makeMockTask({
+    id: 'tsk-fin-1',
+    folderId: 'list-fin',
+    projectId: 'grp-billing',
+    project: 'Vendor Billing',
+    title: 'Q4 Settlements',
+    attachmentFolders: [
+      { id: 'f-inv-2', name: 'Invoices', createdAt: '2026-12-04T00:00:00Z' },
+    ],
+    attachments: [
+      {
+        id: 'a4',
+        name: 'vendor-invoice.xlsx',
+        type: 'file',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        sizeBytes: 4200,
+        url: 'data:application/octet-stream;base64,AAAA',
+        folderId: 'f-inv-2',
+        addedAt: '2026-12-08T10:00:00Z',
+      },
+    ],
+  });
+
+  const { files, folders } = collectWorkspaceFilesAndFolders(
+    [t1, t2, t3],
+    projects,
+    'en',
+    workspaceFolders
+  );
+
+  // Verify fallback list resolution for t2 via project.folderId
+  const chillerFile = files.find((f) => f.attachment.id === 'a3')!;
+  assert.equal(chillerFile.workspaceFolderId, 'list-ops');
+  assert.equal(chillerFile.workspaceFolderName, 'Operations');
+  assert.equal(folders.find((fl) => fl.folderId === 'f-inv-1')?.workspaceFolderName, 'Operations');
+
+  // Filter by List
+  assert.equal(filterWorkspaceFiles(files, { listId: 'list-ops' }).length, 3);
+  assert.equal(filterWorkspaceFiles(files, { listId: 'list-fin' }).length, 1);
+
+  // Filter by Group
+  assert.deepEqual(
+    filterWorkspaceFiles(files, { groupId: 'grp-hvac' }).map((f) => f.attachment.name),
+    ['chiller-invoice.pdf']
+  );
+
+  // Filter by shared Folder Name across Lists/Groups ("Invoices")
+  assert.deepEqual(
+    filterWorkspaceFiles(files, { folderName: 'Invoices' })
+      .map((f) => f.attachment.name)
+      .sort(),
+    ['chiller-invoice.pdf', 'vendor-invoice.xlsx']
+  );
+
+  // Filter by parent Folder Name ("Compliance") matches nested sub-folder ("Compliance / Permits")
+  assert.deepEqual(
+    filterWorkspaceFiles(files, { folderName: 'Compliance' }).map((f) => f.attachment.name),
+    ['city-permit.pdf']
+  );
+
+  // Filter by Unfiled
+  assert.deepEqual(
+    filterWorkspaceFiles(files, { folderName: 'unfiled' }).map((f) => f.attachment.name),
+    ['roof-photo.jpg']
+  );
+
+  // Combined List + Folder Name filter
+  assert.deepEqual(
+    filterWorkspaceFiles(files, { listId: 'list-fin', folderName: 'Invoices' }).map(
+      (f) => f.attachment.name
+    ),
+    ['vendor-invoice.xlsx']
+  );
+
+  // Search matches workspace List name
+  assert.deepEqual(
+    filterWorkspaceFiles(files, { searchQuery: 'Finance' }).map((f) => f.attachment.name),
+    ['vendor-invoice.xlsx']
+  );
+});
+
 
 
 

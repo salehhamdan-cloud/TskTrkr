@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
-  Calendar,
-  CornerDownRight,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -15,12 +15,15 @@ import {
   FolderOpen,
   History,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   List,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import {
+  FolderItem,
   LanguageCode,
   ProjectGroupItem,
   SelectedSidebarNode,
@@ -28,11 +31,13 @@ import {
   TaskItem,
   WorkspaceFileCategory,
   WorkspaceFileEntry,
+  WorkspaceTaskFolderEntry,
 } from '../types/task';
 import { TranslationDictionary } from '../i18n/translations';
 import {
   collectWorkspaceFilesAndFolders,
   decodeDataUrlTextPreview,
+  filterWorkspaceFiles,
   formatDateTimeStamp,
   formatFileSize,
   resolveFilePreviewKind,
@@ -40,6 +45,7 @@ import {
 } from '../utils/taskLogic';
 
 interface FilesLibraryViewProps {
+  folders?: FolderItem[];
   tasks: TaskItem[];
   projects: ProjectGroupItem[];
   lang: LanguageCode;
@@ -47,20 +53,21 @@ interface FilesLibraryViewProps {
   onSelectNode: (node: SelectedSidebarNode) => void;
 }
 
-type OrganizeMode = 'folders' | 'task' | 'name' | 'date' | 'type';
+type ExplorerMode = 'browse' | 'all';
 type SourceFilter = 'all' | 'active' | 'archived';
+type SortByKey = 'date' | 'name' | 'task' | 'type' | 'size';
 
-function getWorkspaceFolderDescendantIds(
-  folders: Array<{ id: string; parentFolderId?: string }>,
-  rootFolderId: string
+function getDescendantFolderIds(
+  folders: WorkspaceTaskFolderEntry[],
+  rootId: string
 ): Set<string> {
-  const ids = new Set<string>([rootFolderId]);
+  const ids = new Set<string>([rootId]);
   let changed = true;
   while (changed) {
     changed = false;
-    for (const fld of folders) {
-      if (fld.parentFolderId && ids.has(fld.parentFolderId) && !ids.has(fld.id)) {
-        ids.add(fld.id);
+    for (const f of folders) {
+      if (f.parentFolderId && ids.has(f.parentFolderId) && !ids.has(f.id)) {
+        ids.add(f.id);
         changed = true;
       }
     }
@@ -68,35 +75,185 @@ function getWorkspaceFolderDescendantIds(
   return ids;
 }
 
+function getFolderAncestryChain(
+  foldersById: Map<string, WorkspaceTaskFolderEntry>,
+  folderId: string | null
+): WorkspaceTaskFolderEntry[] {
+  if (!folderId) return [];
+  const chain: WorkspaceTaskFolderEntry[] = [];
+  const visited = new Set<string>();
+  let currId: string | undefined = folderId;
+  while (currId && !visited.has(currId)) {
+    visited.add(currId);
+    const node = foldersById.get(currId);
+    if (!node) break;
+    chain.unshift(node);
+    currId = node.parentFolderId;
+  }
+  return chain;
+}
+
 export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
+  folders = [],
   tasks,
   projects,
   lang,
   t,
   onSelectNode,
 }) => {
-  const [organizeBy, setOrganizeBy] = useState<OrganizeMode>('folders');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [explorerMode, setExplorerMode] = useState<ExplorerMode>('browse');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [sortBy, setSortBy] = useState<SortByKey>('date');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | WorkspaceFileCategory>('all');
+  const [selectedListId, setSelectedListId] = useState<string>('all');
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string>('all');
-  const [selectedFolderKey, setSelectedFolderKey] = useState<string>('all');
+  const [selectedFolderName, setSelectedFolderName] = useState<string>('all');
+  const [browseTaskFolderId, setBrowseTaskFolderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [showFiltersMobile, setShowFiltersMobile] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<WorkspaceFileEntry | null>(null);
 
-  const { files: allFiles, folders: allFolders } = useMemo(
-    () => collectWorkspaceFilesAndFolders(tasks, projects, lang),
-    [tasks, projects, lang]
+  const { files: allFiles, folders: allTaskFolders } = useMemo(
+    () => collectWorkspaceFilesAndFolders(tasks, projects, lang, folders),
+    [tasks, projects, lang, folders]
   );
 
-  // Build unique task filter options for all tasks that own files or folders
-  const taskFilterOptions = useMemo(() => {
+  const taskFoldersById = useMemo(
+    () => new Map(allTaskFolders.map((f) => [f.id, f])),
+    [allTaskFolders]
+  );
+
+  // Scope files & folders by active/archived source first so filter option counts stay accurate
+  const sourceScopedFiles = useMemo(
+    () =>
+      sourceFilter === 'all'
+        ? allFiles
+        : allFiles.filter((f) => f.source === sourceFilter),
+    [allFiles, sourceFilter]
+  );
+
+  const sourceScopedFolders = useMemo(
+    () =>
+      sourceFilter === 'all'
+        ? allTaskFolders
+        : allTaskFolders.filter((f) => f.source === sourceFilter),
+    [allTaskFolders, sourceFilter]
+  );
+
+  // 1. List (Workspace Folder) filter options
+  const listOptions = useMemo(() => {
     const map = new Map<
       string,
-      { id: string; title: string; projectName: string; fileCount: number }
+      { id: string; name: string; fileCount: number; groupIds: Set<string>; taskIds: Set<string> }
     >();
-    for (const f of allFiles) {
+    for (const f of sourceScopedFiles) {
+      if (!f.workspaceFolderId) continue;
+      const existing = map.get(f.workspaceFolderId);
+      if (existing) {
+        existing.fileCount += 1;
+        if (f.projectId) existing.groupIds.add(f.projectId);
+        existing.taskIds.add(f.taskId);
+      } else {
+        map.set(f.workspaceFolderId, {
+          id: f.workspaceFolderId,
+          name: f.workspaceFolderName || f.workspaceFolderId,
+          fileCount: 1,
+          groupIds: new Set(f.projectId ? [f.projectId] : []),
+          taskIds: new Set([f.taskId]),
+        });
+      }
+    }
+    for (const fld of sourceScopedFolders) {
+      if (!fld.workspaceFolderId) continue;
+      const existing = map.get(fld.workspaceFolderId);
+      if (existing) {
+        if (fld.projectId) existing.groupIds.add(fld.projectId);
+        existing.taskIds.add(fld.taskId);
+      } else {
+        map.set(fld.workspaceFolderId, {
+          id: fld.workspaceFolderId,
+          name: fld.workspaceFolderName || fld.workspaceFolderId,
+          fileCount: 0,
+          groupIds: new Set(fld.projectId ? [fld.projectId] : []),
+          taskIds: new Set([fld.taskId]),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [sourceScopedFiles, sourceScopedFolders]);
+
+  // 2. Group (Project) filter options — cascaded by selected List
+  const groupOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        listId?: string;
+        listName?: string;
+        fileCount: number;
+        taskIds: Set<string>;
+      }
+    >();
+    for (const f of sourceScopedFiles) {
+      if (selectedListId !== 'all' && f.workspaceFolderId !== selectedListId) continue;
+      if (!f.projectId) continue;
+      const existing = map.get(f.projectId);
+      if (existing) {
+        existing.fileCount += 1;
+        existing.taskIds.add(f.taskId);
+      } else {
+        map.set(f.projectId, {
+          id: f.projectId,
+          name: f.projectName || f.projectId,
+          listId: f.workspaceFolderId,
+          listName: f.workspaceFolderName,
+          fileCount: 1,
+          taskIds: new Set([f.taskId]),
+        });
+      }
+    }
+    for (const fld of sourceScopedFolders) {
+      if (selectedListId !== 'all' && fld.workspaceFolderId !== selectedListId) continue;
+      if (!fld.projectId) continue;
+      const existing = map.get(fld.projectId);
+      if (existing) {
+        existing.taskIds.add(fld.taskId);
+      } else {
+        map.set(fld.projectId, {
+          id: fld.projectId,
+          name: fld.projectName || fld.projectId,
+          listId: fld.workspaceFolderId,
+          listName: fld.workspaceFolderName,
+          fileCount: 0,
+          taskIds: new Set([fld.taskId]),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [sourceScopedFiles, sourceScopedFolders, selectedListId]);
+
+  // 3. Task filter options — cascaded by selected List and Group
+  const taskOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        title: string;
+        listId?: string;
+        listName?: string;
+        groupId?: string;
+        groupName?: string;
+        fileCount: number;
+        folderCount: number;
+      }
+    >();
+    for (const f of sourceScopedFiles) {
+      if (selectedListId !== 'all' && f.workspaceFolderId !== selectedListId) continue;
+      if (selectedGroupId !== 'all' && f.projectId !== selectedGroupId) continue;
       const existing = map.get(f.taskId);
       if (existing) {
         existing.fileCount += 1;
@@ -104,25 +261,266 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
         map.set(f.taskId, {
           id: f.taskId,
           title: f.taskTitle,
-          projectName: f.projectName,
+          listId: f.workspaceFolderId,
+          listName: f.workspaceFolderName,
+          groupId: f.projectId,
+          groupName: f.projectName,
           fileCount: 1,
+          folderCount: 0,
         });
       }
     }
-    for (const fld of allFolders) {
-      if (!map.has(fld.taskId)) {
+    for (const fld of sourceScopedFolders) {
+      if (selectedListId !== 'all' && fld.workspaceFolderId !== selectedListId) continue;
+      if (selectedGroupId !== 'all' && fld.projectId !== selectedGroupId) continue;
+      const existing = map.get(fld.taskId);
+      if (existing) {
+        existing.folderCount += 1;
+      } else {
         map.set(fld.taskId, {
           id: fld.taskId,
           title: fld.taskTitle,
-          projectName: fld.projectName,
+          listId: fld.workspaceFolderId,
+          listName: fld.workspaceFolderName,
+          groupId: fld.projectId,
+          groupName: fld.projectName,
           fileCount: 0,
+          folderCount: 1,
         });
       }
     }
-    return Array.from(map.values()).sort((a, b) =>
-      a.title.localeCompare(b.title)
-    );
-  }, [allFiles, allFolders]);
+    return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
+  }, [sourceScopedFiles, sourceScopedFolders, selectedListId, selectedGroupId]);
+
+  // 4. Folder Name filter options — unique folder names cascaded by List, Group, and Task
+  const folderNameOptions = useMemo(() => {
+    const map = new Map<string, { name: string; fileCount: number; taskIds: Set<string> }>();
+    let unfiledCount = 0;
+
+    for (const fld of sourceScopedFolders) {
+      if (selectedListId !== 'all' && fld.workspaceFolderId !== selectedListId) continue;
+      if (selectedGroupId !== 'all' && fld.projectId !== selectedGroupId) continue;
+      if (selectedTaskId !== 'all' && fld.taskId !== selectedTaskId) continue;
+      const key = fld.name.trim().toLowerCase();
+      if (!key) continue;
+      const existing = map.get(key);
+      if (existing) {
+        existing.fileCount += fld.fileCount;
+        existing.taskIds.add(fld.taskId);
+      } else {
+        map.set(key, {
+          name: fld.name.trim(),
+          fileCount: fld.fileCount,
+          taskIds: new Set([fld.taskId]),
+        });
+      }
+    }
+
+    for (const f of sourceScopedFiles) {
+      if (selectedListId !== 'all' && f.workspaceFolderId !== selectedListId) continue;
+      if (selectedGroupId !== 'all' && f.projectId !== selectedGroupId) continue;
+      if (selectedTaskId !== 'all' && f.taskId !== selectedTaskId) continue;
+      if (!f.folderId && !f.folderName) {
+        unfiledCount += 1;
+      }
+    }
+
+    return {
+      named: Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name)),
+      unfiledCount,
+    };
+  }, [sourceScopedFiles, sourceScopedFolders, selectedListId, selectedGroupId, selectedTaskId]);
+
+  // Filtered + sorted flat file list (used in All Files mode & whenever search/folderName/type filter is active)
+  const filteredFiles = useMemo(() => {
+    let base = filterWorkspaceFiles(allFiles, {
+      listId: selectedListId,
+      groupId: selectedGroupId,
+      taskId: selectedTaskId,
+      folderName: selectedFolderName,
+      source: sourceFilter,
+      category: categoryFilter,
+      searchQuery,
+    });
+
+    if (browseTaskFolderId && explorerMode === 'browse') {
+      const descendants = getDescendantFolderIds(allTaskFolders, browseTaskFolderId);
+      base = base.filter((f) => Boolean(f.folderId && descendants.has(f.folderId)));
+    }
+
+    return sortWorkspaceFiles(base, sortBy, sortDirection);
+  }, [
+    allFiles,
+    allTaskFolders,
+    selectedListId,
+    selectedGroupId,
+    selectedTaskId,
+    selectedFolderName,
+    sourceFilter,
+    categoryFilter,
+    searchQuery,
+    browseTaskFolderId,
+    explorerMode,
+    sortBy,
+    sortDirection,
+  ]);
+
+  const hasActiveFilter =
+    selectedListId !== 'all' ||
+    selectedGroupId !== 'all' ||
+    selectedTaskId !== 'all' ||
+    selectedFolderName !== 'all' ||
+    categoryFilter !== 'all' ||
+    sourceFilter !== 'all' ||
+    searchQuery.trim().length > 0 ||
+    browseTaskFolderId !== null;
+
+  const activeFilterCount =
+    (selectedListId !== 'all' ? 1 : 0) +
+    (selectedGroupId !== 'all' ? 1 : 0) +
+    (selectedTaskId !== 'all' ? 1 : 0) +
+    (selectedFolderName !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0);
+
+  // Determine whether Browse mode should jump straight to matching files
+  // (when user searches text, filters by a specific Folder Name, or filters by File Type)
+  const shouldShowFlatResults =
+    explorerMode === 'all' ||
+    searchQuery.trim().length > 0 ||
+    selectedFolderName !== 'all' ||
+    categoryFilter !== 'all';
+
+  // Determine current Browse drill-down level
+  type BrowseLevel = 'lists' | 'groups' | 'tasks' | 'task_root' | 'task_folder';
+  const browseLevel: BrowseLevel = useMemo(() => {
+    if (browseTaskFolderId) return 'task_folder';
+    if (selectedTaskId !== 'all') return 'task_root';
+    if (selectedGroupId !== 'all') return 'tasks';
+    if (selectedListId !== 'all') return 'groups';
+    // If there are no workspace lists with files/folders, skip straight to groups or tasks
+    if (listOptions.length === 0) {
+      if (groupOptions.length > 0) return 'groups';
+      return 'tasks';
+    }
+    return 'lists';
+  }, [
+    browseTaskFolderId,
+    selectedTaskId,
+    selectedGroupId,
+    selectedListId,
+    listOptions.length,
+    groupOptions.length,
+  ]);
+
+  // Direct children for Task Root or Task Folder level
+  const currentTaskDirectFolders = useMemo(() => {
+    if (selectedTaskId === 'all') return [];
+    return sourceScopedFolders
+      .filter((fld) => {
+        if (fld.taskId !== selectedTaskId) return false;
+        if (browseTaskFolderId) {
+          return fld.parentFolderId === browseTaskFolderId;
+        }
+        return !fld.parentFolderId;
+      })
+      .sort((a, b) => {
+        // Put completed archive folders cleanly after custom folders, then alphabetical
+        if (Boolean(a.isCompletedArchiveFolder) !== Boolean(b.isCompletedArchiveFolder)) {
+          return a.isCompletedArchiveFolder ? 1 : -1;
+        }
+        return a.name.localeCompare(b.name);
+      });
+  }, [sourceScopedFolders, selectedTaskId, browseTaskFolderId]);
+
+  const currentTaskDirectFiles = useMemo(() => {
+    if (selectedTaskId === 'all') return [];
+    const direct = sourceScopedFiles.filter((f) => {
+      if (f.taskId !== selectedTaskId) return false;
+      if (browseTaskFolderId) {
+        return f.folderId === browseTaskFolderId;
+      }
+      return !f.folderId;
+    });
+    return sortWorkspaceFiles(direct, sortBy, sortDirection);
+  }, [sourceScopedFiles, selectedTaskId, browseTaskFolderId, sortBy, sortDirection]);
+
+  // Breadcrumb segments for Browse mode
+  const selectedListObj = useMemo(
+    () => listOptions.find((l) => l.id === selectedListId),
+    [listOptions, selectedListId]
+  );
+  const selectedGroupObj = useMemo(
+    () => groupOptions.find((g) => g.id === selectedGroupId),
+    [groupOptions, selectedGroupId]
+  );
+  const selectedTaskObj = useMemo(
+    () => taskOptions.find((tk) => tk.id === selectedTaskId),
+    [taskOptions, selectedTaskId]
+  );
+  const browseFolderChain = useMemo(
+    () => getFolderAncestryChain(taskFoldersById, browseTaskFolderId),
+    [taskFoldersById, browseTaskFolderId]
+  );
+
+  const handleClearFilters = () => {
+    setSelectedListId('all');
+    setSelectedGroupId('all');
+    setSelectedTaskId('all');
+    setSelectedFolderName('all');
+    setBrowseTaskFolderId(null);
+    setCategoryFilter('all');
+    setSourceFilter('all');
+    setSearchQuery('');
+  };
+
+  const handleSelectList = (nextListId: string) => {
+    setSelectedListId(nextListId);
+    setSelectedGroupId('all');
+    setSelectedTaskId('all');
+    setSelectedFolderName('all');
+    setBrowseTaskFolderId(null);
+  };
+
+  const handleSelectGroup = (nextGroupId: string) => {
+    setSelectedGroupId(nextGroupId);
+    setSelectedTaskId('all');
+    setSelectedFolderName('all');
+    setBrowseTaskFolderId(null);
+    if (nextGroupId !== 'all') {
+      const grp = groupOptions.find((g) => g.id === nextGroupId);
+      if (grp?.listId) setSelectedListId(grp.listId);
+    }
+  };
+
+  const handleSelectTask = (nextTaskId: string) => {
+    setSelectedTaskId(nextTaskId);
+    setSelectedFolderName('all');
+    setBrowseTaskFolderId(null);
+    if (nextTaskId !== 'all') {
+      const tk = taskOptions.find((item) => item.id === nextTaskId);
+      if (tk?.listId) setSelectedListId(tk.listId);
+      if (tk?.groupId) setSelectedGroupId(tk.groupId);
+    }
+  };
+
+  const handleGoBack = () => {
+    if (browseTaskFolderId) {
+      const curr = taskFoldersById.get(browseTaskFolderId);
+      setBrowseTaskFolderId(curr?.parentFolderId || null);
+      return;
+    }
+    if (selectedTaskId !== 'all') {
+      setSelectedTaskId('all');
+      return;
+    }
+    if (selectedGroupId !== 'all') {
+      setSelectedGroupId('all');
+      return;
+    }
+    if (selectedListId !== 'all') {
+      setSelectedListId('all');
+    }
+  };
 
   const getCategoryLabel = (cat: WorkspaceFileCategory): string => {
     switch (cat) {
@@ -156,280 +554,6 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
     }
   };
 
-  const filteredFolders = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return allFolders
-      .filter((fld) => {
-        if (sourceFilter !== 'all' && fld.source !== sourceFilter) return false;
-        if (selectedTaskId !== 'all' && fld.taskId !== selectedTaskId) return false;
-        if (q) {
-          return (
-            fld.name.toLowerCase().includes(q) ||
-            fld.fullPath.toLowerCase().includes(q) ||
-            fld.taskTitle.toLowerCase().includes(q) ||
-            fld.projectName.toLowerCase().includes(q)
-          );
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        const mult = sortDirection === 'asc' ? 1 : -1;
-        if (organizeBy === 'date') {
-          return (
-            ((new Date(a.latestFileAt).getTime() || 0) -
-              (new Date(b.latestFileAt).getTime() || 0)) *
-            mult
-          );
-        }
-        if (organizeBy === 'task') {
-          const tCmp = a.taskTitle.localeCompare(b.taskTitle);
-          if (tCmp !== 0) return tCmp * mult;
-        }
-        return a.fullPath.localeCompare(b.fullPath) * mult;
-      });
-  }, [allFolders, sourceFilter, selectedTaskId, searchQuery, organizeBy, sortDirection]);
-
-  const selectedFolderDescendantIds = useMemo(() => {
-    if (selectedFolderKey === 'all' || selectedFolderKey === 'unfiled') {
-      return null;
-    }
-    return getWorkspaceFolderDescendantIds(allFolders, selectedFolderKey);
-  }, [allFolders, selectedFolderKey]);
-
-  const filteredFiles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = allFiles.filter((entry) => {
-      if (sourceFilter !== 'all' && entry.source !== sourceFilter) return false;
-      if (selectedTaskId !== 'all' && entry.taskId !== selectedTaskId) return false;
-      if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
-      if (selectedFolderKey !== 'all') {
-        if (selectedFolderKey === 'unfiled') {
-          if (entry.folderId) return false;
-        } else if (
-          !entry.folderId ||
-          !selectedFolderDescendantIds ||
-          !selectedFolderDescendantIds.has(entry.folderId)
-        ) {
-          return false;
-        }
-      }
-      if (q) {
-        return (
-          entry.attachment.name.toLowerCase().includes(q) ||
-          (entry.attachment.caption || '').toLowerCase().includes(q) ||
-          (entry.folderName || '').toLowerCase().includes(q) ||
-          (entry.folderPath || '').toLowerCase().includes(q) ||
-          entry.taskTitle.toLowerCase().includes(q) ||
-          entry.projectName.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-
-    const sortKey: 'name' | 'date' | 'type' | 'task' =
-      organizeBy === 'name'
-        ? 'name'
-        : organizeBy === 'task'
-          ? 'task'
-          : organizeBy === 'type'
-            ? 'type'
-            : 'date';
-    return sortWorkspaceFiles(list, sortKey, sortDirection);
-  }, [
-    allFiles,
-    sourceFilter,
-    selectedTaskId,
-    categoryFilter,
-    selectedFolderKey,
-    selectedFolderDescendantIds,
-    searchQuery,
-    organizeBy,
-    sortDirection,
-  ]);
-
-  const groupedSections = useMemo(() => {
-    const groups = new Map<
-      string,
-      {
-        key: string;
-        title: string;
-        subtitle?: string;
-        taskId?: string;
-        isMainTaskFolder?: boolean;
-        subfolders?: typeof filteredFolders;
-        items: WorkspaceFileEntry[];
-      }
-    >();
-
-    const locale = lang === 'ar' ? 'ar-EG' : lang === 'he' ? 'he-IL' : 'en-US';
-
-    if (organizeBy === 'name') {
-      return [
-        {
-          key: 'all-by-name',
-          title: `${t.filesOrganizeByName} (${sortDirection === 'asc' ? 'A–Z' : 'Z–A'})`,
-          items: filteredFiles,
-        },
-      ];
-    }
-
-    if (organizeBy === 'task') {
-      const taskBuckets = new Map<
-        string,
-        {
-          taskId: string;
-          taskTitle: string;
-          projectName: string;
-          items: WorkspaceFileEntry[];
-        }
-      >();
-
-      for (const entry of filteredFiles) {
-        const existing = taskBuckets.get(entry.taskId);
-        if (existing) {
-          existing.items.push(entry);
-        } else {
-          taskBuckets.set(entry.taskId, {
-            taskId: entry.taskId,
-            taskTitle: entry.taskTitle,
-            projectName: entry.projectName,
-            items: [entry],
-          });
-        }
-      }
-
-      const mult = sortDirection === 'asc' ? 1 : -1;
-      return Array.from(taskBuckets.values())
-        .sort((a, b) => a.taskTitle.localeCompare(b.taskTitle) * mult)
-        .map((bucket) => {
-          const taskSubfolders = filteredFolders.filter(
-            (fld) => fld.taskId === bucket.taskId
-          );
-          return {
-            key: `task:${bucket.taskId}`,
-            title: bucket.taskTitle,
-            subtitle: [
-              bucket.projectName,
-              taskSubfolders.length > 0
-                ? `${taskSubfolders.length} ${t.subfoldersCountLabel}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            taskId: bucket.taskId,
-            isMainTaskFolder: true,
-            subfolders: taskSubfolders,
-            items: bucket.items,
-          };
-        });
-    }
-
-    if (organizeBy === 'date') {
-      for (const entry of filteredFiles) {
-        const dt = new Date(entry.addedAt);
-        const valid = !Number.isNaN(dt.getTime());
-        const key = valid
-          ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`
-          : 'unknown';
-        const title = valid
-          ? dt.toLocaleDateString(locale, { month: 'long', year: 'numeric' })
-          : t.dueDateLabel;
-        if (!groups.has(key)) {
-          groups.set(key, { key, title, items: [] });
-        }
-        groups.get(key)!.items.push(entry);
-      }
-      return Array.from(groups.values());
-    }
-
-    if (organizeBy === 'type') {
-      const order: WorkspaceFileCategory[] = [
-        'photo',
-        'pdf',
-        'document',
-        'spreadsheet',
-        'media',
-        'other',
-      ];
-      for (const cat of order) {
-        const items = filteredFiles.filter((f) => f.category === cat);
-        if (items.length > 0) {
-          groups.set(cat, {
-            key: cat,
-            title: getCategoryLabel(cat),
-            items,
-          });
-        }
-      }
-      return Array.from(groups.values());
-    }
-
-    // organizeBy === 'folders' -> Main Folder of each Task containing its Sub-Folders & files
-    const taskIds = new Set<string>();
-    for (const fld of filteredFolders) {
-      if (selectedFolderKey !== 'all') {
-        if (
-          selectedFolderDescendantIds &&
-          !selectedFolderDescendantIds.has(fld.id)
-        ) {
-          continue;
-        }
-      }
-      taskIds.add(fld.taskId);
-    }
-    for (const f of filteredFiles) {
-      taskIds.add(f.taskId);
-    }
-
-    const mult = sortDirection === 'asc' ? 1 : -1;
-    const taskEntries = Array.from(taskIds).map((tid) => {
-      const taskSubs = filteredFolders.filter((fld) => fld.taskId === tid);
-      const taskFiles = filteredFiles.filter((f) => f.taskId === tid);
-      const sample = taskFiles[0] || taskSubs[0];
-      return {
-        taskId: tid,
-        taskTitle: sample?.taskTitle || '',
-        projectName: sample?.projectName || '',
-        subfolders: taskSubs,
-        items: taskFiles,
-      };
-    });
-
-    taskEntries.sort((a, b) => a.taskTitle.localeCompare(b.taskTitle) * mult);
-
-    for (const entry of taskEntries) {
-      if (entry.items.length === 0 && entry.subfolders.length === 0) continue;
-      groups.set(`main:${entry.taskId}`, {
-        key: `main:${entry.taskId}`,
-        title: entry.taskTitle,
-        subtitle: [
-          t.filesMainTaskFolderBadge,
-          entry.projectName || null,
-          entry.subfolders.length > 0
-            ? `${entry.subfolders.length} ${t.subfoldersCountLabel}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        taskId: entry.taskId,
-        isMainTaskFolder: true,
-        subfolders: entry.subfolders,
-        items: entry.items,
-      });
-    }
-
-    return Array.from(groups.values());
-  }, [
-    organizeBy,
-    sortDirection,
-    filteredFiles,
-    filteredFolders,
-    selectedFolderKey,
-    selectedFolderDescendantIds,
-    lang,
-    t,
-  ]);
-
   const handleDownload = (att: TaskAttachment) => {
     const a = document.createElement('a');
     a.href = att.url;
@@ -439,126 +563,524 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
     document.body.removeChild(a);
   };
 
-  const handleOrganizeSelect = (mode: OrganizeMode) => {
-    setOrganizeBy(mode);
-    setSortDirection(
-      mode === 'name' || mode === 'folders' || mode === 'task' ? 'asc' : 'desc'
-    );
-  };
-
   const activeCount = allFiles.filter((f) => f.source === 'active').length;
   const archivedCount = allFiles.filter((f) => f.source === 'archived').length;
 
+  const renderFileRows = (items: WorkspaceFileEntry[], showFullLocation: boolean) => {
+    if (items.length === 0) return null;
+
+    if (viewMode === 'grid') {
+      return (
+        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {items.map((entry) => {
+            const locationParts = showFullLocation
+              ? [
+                  entry.workspaceFolderName,
+                  entry.projectName,
+                  entry.taskTitle,
+                  entry.folderPath || entry.folderName,
+                ].filter(Boolean)
+              : [entry.folderPath || entry.folderName].filter(Boolean);
+
+            return (
+              <div
+                key={entry.id}
+                data-testid={`library-file-row-${entry.id}`}
+                className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between bg-slate-50/40 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+              >
+                {entry.attachment.type === 'photo' ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewEntry(entry)}
+                    className="h-36 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden block cursor-pointer"
+                  >
+                    <img
+                      src={entry.attachment.url}
+                      alt={entry.attachment.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewEntry(entry)}
+                    className="h-24 w-full bg-slate-100/70 dark:bg-slate-800/50 flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {renderCategoryIcon(entry.category, 'w-6 h-6')}
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {getCategoryLabel(entry.category)}
+                    </span>
+                  </button>
+                )}
+
+                <div className="p-3 space-y-1.5">
+                  <div
+                    title={entry.attachment.name}
+                    className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate"
+                  >
+                    {entry.attachment.name}
+                  </div>
+                  {locationParts.length > 0 && (
+                    <div
+                      title={locationParts.join(' / ')}
+                      className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                    >
+                      {locationParts.join(' · ')}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    <span>
+                      {entry.source === 'archived' && entry.renewalCycleNumber
+                        ? `${t.renewalCycleLabel} #${entry.renewalCycleNumber}`
+                        : formatFileSize(entry.attachment.sizeBytes)}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewEntry(entry)}
+                        title={t.previewFileButton}
+                        aria-label={`${t.previewFileButton} ${entry.attachment.name}`}
+                        className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(entry.attachment)}
+                        title={t.download}
+                        aria-label={`${t.download} ${entry.attachment.name}`}
+                        className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectNode({ type: 'task', id: entry.taskId })}
+                        title={t.filesOpenTaskButton}
+                        aria-label={`${t.filesOpenTaskButton} ${entry.taskTitle}`}
+                        className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-blue-600 dark:text-blue-400 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {items.map((entry) => {
+          const pathMeta = showFullLocation
+            ? [entry.workspaceFolderName, entry.projectName, entry.taskTitle].filter(Boolean)
+            : [];
+          const folderLabel = entry.folderPath || entry.folderName;
+
+          return (
+            <div
+              key={entry.id}
+              data-testid={`library-file-row-${entry.id}`}
+              className="px-4 py-2.5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors"
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewEntry(entry)}
+                className="flex items-center gap-3 min-w-0 flex-1 text-start cursor-pointer"
+              >
+                {entry.attachment.type === 'photo' ? (
+                  <img
+                    src={entry.attachment.url}
+                    alt={entry.attachment.name}
+                    referrerPolicy="no-referrer"
+                    className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                    {renderCategoryIcon(entry.category)}
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {entry.attachment.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {pathMeta.length > 0 && (
+                      <span
+                        title={pathMeta.join(' / ')}
+                        className="truncate max-w-[260px]"
+                      >
+                        {pathMeta.join(' / ')}
+                      </span>
+                    )}
+                    {showFullLocation && folderLabel && (
+                      <>
+                        {pathMeta.length > 0 && <span aria-hidden="true">·</span>}
+                        <span
+                          title={folderLabel}
+                          className="text-indigo-600 dark:text-indigo-400 truncate max-w-[200px]"
+                        >
+                          {folderLabel}
+                        </span>
+                      </>
+                    )}
+                    {entry.source === 'archived' && entry.renewalCycleNumber && (
+                      <>
+                        {(pathMeta.length > 0 || (showFullLocation && folderLabel)) && (
+                          <span aria-hidden="true">·</span>
+                        )}
+                        <span className="text-violet-600 dark:text-violet-400 font-medium">
+                          {t.renewalCycleLabel} #{entry.renewalCycleNumber}
+                        </span>
+                      </>
+                    )}
+                    {(pathMeta.length > 0 ||
+                      (showFullLocation && folderLabel) ||
+                      (entry.source === 'archived' && entry.renewalCycleNumber)) && (
+                      <span aria-hidden="true">·</span>
+                    )}
+                    <span>{getCategoryLabel(entry.category)}</span>
+                  </div>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-3 shrink-0 ms-auto">
+                <div className="hidden md:flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <span>{formatDateTimeStamp(entry.addedAt)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatFileSize(entry.attachment.sizeBytes)}</span>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewEntry(entry)}
+                    title={t.previewFileButton}
+                    aria-label={`${t.previewFileButton} ${entry.attachment.name}`}
+                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownload(entry.attachment)}
+                    title={t.download}
+                    aria-label={`${t.download} ${entry.attachment.name}`}
+                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectNode({ type: 'task', id: entry.taskId })}
+                    title={t.filesOpenTaskButton}
+                    aria-label={`${t.filesOpenTaskButton} ${entry.taskTitle}`}
+                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderFolderCardsOrRows = (
+    items: Array<{
+      id: string;
+      title: string;
+      meta: string;
+      count: number;
+      icon: 'list' | 'group' | 'task' | 'folder' | 'completedFolder';
+      onOpen: () => void;
+      openTaskId?: string;
+    }>
+  ) => {
+    if (items.length === 0) return null;
+
+    const getIcon = (kind: (typeof items)[number]['icon']) => {
+      switch (kind) {
+        case 'list':
+          return <Folder className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />;
+        case 'group':
+          return <Layers className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
+        case 'task':
+          return <FolderOpen className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />;
+        case 'completedFolder':
+          return <FolderCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
+        default:
+          return <Folder className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />;
+      }
+    };
+
+    if (viewMode === 'grid') {
+      return (
+        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {items.map((item) => (
+            <div
+              key={item.id}
+              data-testid={`explorer-node-${item.id}`}
+              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40 hover:border-blue-400 dark:hover:border-blue-600 transition-colors flex items-center justify-between gap-2 px-3.5 py-3"
+            >
+              <button
+                type="button"
+                onClick={item.onOpen}
+                className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
+              >
+                {getIcon(item.icon)}
+                <div className="min-w-0 flex-1">
+                  <div
+                    title={item.title}
+                    className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate"
+                  >
+                    {item.title}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono tabular-nums">
+                    {item.meta}
+                  </div>
+                </div>
+              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {item.openTaskId && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectNode({ type: 'task', id: item.openTaskId! })}
+                    title={t.filesOpenTaskButton}
+                    aria-label={`${t.filesOpenTaskButton} ${item.title}`}
+                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={item.onOpen}
+                  aria-label={item.title}
+                  className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {items.map((item) => (
+          <div
+            key={item.id}
+            data-testid={`explorer-node-${item.id}`}
+            className="px-4 py-2.5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 flex items-center justify-between gap-3 transition-colors"
+          >
+            <button
+              type="button"
+              onClick={item.onOpen}
+              className="flex items-center gap-3 min-w-0 flex-1 text-start cursor-pointer"
+            >
+              <div className="w-9 h-9 rounded-lg bg-slate-100/90 dark:bg-slate-800/80 flex items-center justify-center shrink-0">
+                {getIcon(item.icon)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  {item.title}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 font-mono tabular-nums">
+                  {item.meta}
+                </div>
+              </div>
+            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {item.openTaskId && (
+                <button
+                  type="button"
+                  onClick={() => onSelectNode({ type: 'task', id: item.openTaskId! })}
+                  title={t.filesOpenTaskButton}
+                  aria-label={`${t.filesOpenTaskButton} ${item.title}`}
+                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={item.onOpen}
+                aria-label={item.title}
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  // Compute current Browse level folder rows
+  const browseFolderItems = useMemo(() => {
+    if (browseLevel === 'lists') {
+      return listOptions.map((item) => ({
+        id: `list:${item.id}`,
+        title: item.name,
+        meta: `${item.groupIds.size} ${t.filesGroupsCountLabel} · ${item.fileCount} ${t.filesCount}`,
+        count: item.fileCount,
+        icon: 'list' as const,
+        onOpen: () => handleSelectList(item.id),
+      }));
+    }
+    if (browseLevel === 'groups') {
+      return groupOptions.map((item) => ({
+        id: `group:${item.id}`,
+        title: item.name,
+        meta: `${item.taskIds.size} ${t.filesTasksCountLabel} · ${item.fileCount} ${t.filesCount}`,
+        count: item.fileCount,
+        icon: 'group' as const,
+        onOpen: () => handleSelectGroup(item.id),
+      }));
+    }
+    if (browseLevel === 'tasks') {
+      return taskOptions.map((item) => ({
+        id: `task:${item.id}`,
+        title: item.title,
+        meta: [
+          item.folderCount > 0 ? `${item.folderCount} ${t.filesOrganizeByFolders.toLowerCase()}` : null,
+          `${item.fileCount} ${t.filesCount}`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        count: item.fileCount,
+        icon: 'task' as const,
+        openTaskId: item.id,
+        onOpen: () => handleSelectTask(item.id),
+      }));
+    }
+    return currentTaskDirectFolders.map((fld) => ({
+      id: `tfld:${fld.id}`,
+      title: fld.name,
+      meta: [
+        `${fld.fileCount} ${t.filesCount}`,
+        fld.isCompletedArchiveFolder ? t.completedAutoFolderTag : null,
+        fld.source === 'archived' && !fld.isCompletedArchiveFolder
+          ? t.filesSourceArchived
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      count: fld.fileCount,
+      icon: fld.isCompletedArchiveFolder
+        ? ('completedFolder' as const)
+        : ('folder' as const),
+      onOpen: () => setBrowseTaskFolderId(fld.id),
+    }));
+  }, [
+    browseLevel,
+    listOptions,
+    groupOptions,
+    taskOptions,
+    currentTaskDirectFolders,
+    t,
+  ]);
+
+  const canGoBack =
+    browseTaskFolderId !== null ||
+    selectedTaskId !== 'all' ||
+    selectedGroupId !== 'all' ||
+    selectedListId !== 'all';
+
   return (
-    <div data-testid="files-library-view" className="max-w-5xl mx-auto space-y-5">
+    <div data-testid="files-library-view" className="max-w-5xl mx-auto space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
             {t.filesLibraryTitle}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {t.filesLibrarySubtitle}
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums shrink-0">
-          <span>
-            {allFolders.length} {t.filesOrganizeByFolders}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {allFiles.length} {t.filesCount}
-          </span>
-        </div>
-      </div>
-
-      {/* Controls Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5 justify-between">
-          {/* Organize By Segmented Control */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              {t.filesOrganizeByLabel}:
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
+            <span>
+              {allTaskFolders.length} {t.filesOrganizeByFolders}
             </span>
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
-              {(
-                [
-                  { id: 'folders', label: t.filesOrganizeByFolders },
-                  { id: 'task', label: t.filesOrganizeByTask },
-                  { id: 'name', label: t.filesOrganizeByName },
-                  { id: 'date', label: t.filesOrganizeByDate },
-                  { id: 'type', label: t.filesOrganizeByType },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  data-testid={`files-organize-${tab.id}`}
-                  onClick={() => handleOrganizeSelect(tab.id)}
-                  className={`h-8 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    organizeBy === tab.id
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <span aria-hidden="true">·</span>
+            <span>
+              {allFiles.length} {t.filesCount}
+            </span>
+          </div>
+        </div>
 
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Browse / All Files Mode Toggle */}
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
             <button
               type="button"
-              data-testid="files-sort-direction-btn"
-              onClick={() =>
-                setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-              }
-              title={sortDirection === 'asc' ? 'A → Z / Oldest' : 'Z → A / Newest'}
-              className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              data-testid="files-mode-browse"
+              onClick={() => setExplorerMode('browse')}
+              className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                explorerMode === 'browse'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
             >
-              {sortDirection === 'asc' ? (
-                <ArrowUp className="w-3.5 h-3.5" />
-              ) : (
-                <ArrowDown className="w-3.5 h-3.5" />
-              )}
-              <span className="font-mono text-[11px]">
-                {sortDirection === 'asc' ? 'ASC' : 'DESC'}
-              </span>
+              {t.filesBrowseMode}
+            </button>
+            <button
+              type="button"
+              data-testid="files-mode-all"
+              onClick={() => setExplorerMode('all')}
+              className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                explorerMode === 'all'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {t.filesAllFilesMode}
             </button>
           </div>
 
           {/* List / Grid View Switch */}
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
             <button
               type="button"
               onClick={() => setViewMode('list')}
               aria-label={t.filesViewList}
-              className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              title={t.filesViewList}
+              className={`h-8 w-8 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
                 viewMode === 'list'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
               }`}
             >
               <List className="w-3.5 h-3.5" />
-              <span>{t.filesViewList}</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('grid')}
               aria-label={t.filesViewGrid}
-              className={`h-7 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              title={t.filesViewGrid}
+              className={`h-8 w-8 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
                 viewMode === 'grid'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              <span>{t.filesViewGrid}</span>
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Search + Source & Type Filters */}
-        <div className="flex flex-col md:flex-row md:items-center gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+      {/* Unified Search & Filter Toolbar */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
+        {/* Top Row: Search + Source + Sort + Mobile Filter Toggle */}
+        <div className="flex flex-col md:flex-row md:items-center gap-2.5">
           <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -582,8 +1104,8 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Source Filter */}
-            <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg">
+            {/* Active / Archived Source Filter */}
+            <div className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg">
               {(
                 [
                   { id: 'all', label: `${t.filesSourceAll} (${allFiles.length})` },
@@ -607,432 +1129,373 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
               ))}
             </div>
 
-            {/* Filter by Task Selector */}
-            {taskFilterOptions.length > 0 && (
+            {/* Sort By Dropdown + Direction */}
+            <div className="inline-flex items-center gap-1">
               <select
-                data-testid="files-task-select"
-                value={selectedTaskId}
+                data-testid="files-sort-select"
+                value={sortBy}
                 onChange={(e) => {
-                  setSelectedTaskId(e.target.value);
-                  setSelectedFolderKey('all');
+                  const next = e.target.value as SortByKey;
+                  setSortBy(next);
+                  setSortDirection(next === 'name' || next === 'task' ? 'asc' : 'desc');
                 }}
-                aria-label={t.filesFilterByTaskLabel}
-                className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 max-w-[220px]"
+                aria-label={t.filesSortByLabel}
+                className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200"
               >
-                <option value="all">
-                  {t.filesFilterAllTasks} ({taskFilterOptions.length})
-                </option>
-                {taskFilterOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.title} ({opt.fileCount})
-                  </option>
-                ))}
+                <option value="date">{t.filesOrganizeByDate}</option>
+                <option value="name">{t.filesOrganizeByName}</option>
+                <option value="task">{t.filesOrganizeByTask}</option>
+                <option value="type">{t.filesOrganizeByType}</option>
+                <option value="size">{t.filesSortSize}</option>
               </select>
-            )}
-
-            {/* File Type Selector */}
-            <select
-              data-testid="files-category-select"
-              value={categoryFilter}
-              onChange={(e) =>
-                setCategoryFilter(e.target.value as 'all' | WorkspaceFileCategory)
-              }
-              aria-label={t.filesOrganizeByType}
-              className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200"
-            >
-              <option value="all">{t.filesSourceAll}</option>
-              <option value="photo">{t.fileCategoryPhoto}</option>
-              <option value="pdf">{t.fileCategoryPdf}</option>
-              <option value="document">{t.fileCategoryDocument}</option>
-              <option value="spreadsheet">{t.fileCategorySpreadsheet}</option>
-              <option value="media">{t.fileCategoryMedia}</option>
-              <option value="other">{t.fileCategoryOther}</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Task Folders Directory Strip */}
-      {filteredFolders.length > 0 && (
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              {t.filesAllFoldersTitle} ({filteredFolders.length})
-            </h2>
-            {selectedFolderKey !== 'all' && (
               <button
                 type="button"
-                onClick={() => setSelectedFolderKey('all')}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                data-testid="files-sort-direction-btn"
+                onClick={() =>
+                  setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                }
+                title={sortDirection === 'asc' ? 'A → Z / Oldest' : 'Z → A / Newest'}
+                aria-label={sortDirection === 'asc' ? 'Sort ascending' : 'Sort descending'}
+                className="h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
-                {t.fileFoldersAllLabel}
+                {sortDirection === 'asc' ? (
+                  <ArrowUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ArrowDown className="w-3.5 h-3.5" />
+                )}
               </button>
+            </div>
+
+            {/* Mobile Filter Drawer Button */}
+            <button
+              type="button"
+              onClick={() => setShowFiltersMobile((v) => !v)}
+              className="sm:hidden h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>
+                {t.filesFilterToggleButton}
+                {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Dedicated Filter Row: List, Group, Task, Folder Name, File Type */}
+        <div
+          className={`${
+            showFiltersMobile ? 'grid' : 'hidden sm:grid'
+          } grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800`}
+        >
+          {/* 1. Filter by List (Workspace Folder) */}
+          <select
+            data-testid="files-list-select"
+            value={selectedListId}
+            onChange={(e) => handleSelectList(e.target.value)}
+            aria-label={t.filesFilterListLabel}
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 w-full truncate"
+          >
+            <option value="all">
+              {t.filesFilterAllLists} ({listOptions.length})
+            </option>
+            {listOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.name} ({opt.fileCount})
+              </option>
+            ))}
+          </select>
+
+          {/* 2. Filter by Group (Project) */}
+          <select
+            data-testid="files-group-select"
+            value={selectedGroupId}
+            onChange={(e) => handleSelectGroup(e.target.value)}
+            aria-label={t.filesFilterGroupLabel}
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 w-full truncate"
+          >
+            <option value="all">
+              {t.filesFilterAllGroups} ({groupOptions.length})
+            </option>
+            {groupOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.name} ({opt.fileCount})
+              </option>
+            ))}
+          </select>
+
+          {/* 3. Filter by Task */}
+          <select
+            data-testid="files-task-select"
+            value={selectedTaskId}
+            onChange={(e) => handleSelectTask(e.target.value)}
+            aria-label={t.filesFilterByTaskLabel}
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 w-full truncate"
+          >
+            <option value="all">
+              {t.filesFilterAllTasks} ({taskOptions.length})
+            </option>
+            {taskOptions.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.title} ({opt.fileCount})
+              </option>
+            ))}
+          </select>
+
+          {/* 4. Filter by Folder Name (inside tasks) */}
+          <select
+            data-testid="files-folder-name-select"
+            value={selectedFolderName}
+            onChange={(e) => {
+              setSelectedFolderName(e.target.value);
+              setBrowseTaskFolderId(null);
+            }}
+            aria-label={t.filesFilterFolderNameLabel}
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 w-full truncate"
+          >
+            <option value="all">
+              {t.filesFilterAllFolders} ({folderNameOptions.named.length})
+            </option>
+            {folderNameOptions.unfiledCount > 0 && (
+              <option value="unfiled">
+                {t.fileFoldersUnfiledLabel} ({folderNameOptions.unfiledCount})
+              </option>
             )}
+            {folderNameOptions.named.map((opt) => (
+              <option key={opt.name} value={opt.name}>
+                {opt.name} ({opt.fileCount})
+              </option>
+            ))}
+          </select>
+
+          {/* 5. Filter by File Type */}
+          <select
+            data-testid="files-category-select"
+            value={categoryFilter}
+            onChange={(e) =>
+              setCategoryFilter(e.target.value as 'all' | WorkspaceFileCategory)
+            }
+            aria-label={t.filesOrganizeByType}
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 w-full truncate"
+          >
+            <option value="all">{t.filesTypeAllOption}</option>
+            <option value="photo">{t.fileCategoryPhoto}</option>
+            <option value="pdf">{t.fileCategoryPdf}</option>
+            <option value="document">{t.fileCategoryDocument}</option>
+            <option value="spreadsheet">{t.fileCategorySpreadsheet}</option>
+            <option value="media">{t.fileCategoryMedia}</option>
+            <option value="other">{t.fileCategoryOther}</option>
+          </select>
+        </div>
+
+        {/* Quiet Active Filter Summary Bar */}
+        {hasActiveFilter && (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              {t.filesShowingCountLabel} {filteredFiles.length} / {allFiles.length}{' '}
+              {t.filesCount}
+            </span>
+            <button
+              type="button"
+              data-testid="files-clear-filters-btn"
+              onClick={handleClearFilters}
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+            >
+              {t.filesFilterClearButton}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Explorer Canvas */}
+      {shouldShowFlatResults ? (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {t.filesAllFilesMode}
+            </span>
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              {filteredFiles.length} {t.filesCount}
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {filteredFolders.map((fld) => {
-              const isSelected = selectedFolderKey === fld.id;
-              const isCompletedArchive = Boolean(fld.isCompletedArchiveFolder);
-              return (
-                <div
-                  key={fld.id}
-                  data-testid={`library-folder-card-${fld.id}`}
-                  className={`rounded-xl border px-3.5 py-3 flex items-center justify-between gap-3 transition-colors ${
-                    isSelected
-                      ? 'border-blue-600 bg-blue-50/60 dark:bg-blue-950/30'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
+          {filteredFiles.length === 0 ? (
+            <div className="p-10 text-center space-y-2.5">
+              <FolderOpen className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
+              <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                {t.filesLibraryEmpty}
+              </p>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
+                  {t.filesFilterClearButton}
+                </button>
+              )}
+            </div>
+          ) : (
+            renderFileRows(filteredFiles, true)
+          )}
+        </section>
+      ) : (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          {/* Clean Breadcrumb Navigation Header */}
+          <div
+            data-testid="files-explorer-breadcrumbs"
+            className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/60 dark:bg-slate-950/40"
+          >
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap text-xs">
+              {canGoBack && (
+                <button
+                  type="button"
+                  data-testid="files-explorer-back-btn"
+                  onClick={handleGoBack}
+                  aria-label={t.filesGoBackButton}
+                  title={t.filesGoBackButton}
+                  className="w-7 h-7 me-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleSelectList('all')}
+                className={`font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  !canGoBack
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
+                }`}
+              >
+                {t.filesBreadcrumbHome}
+              </button>
+
+              {selectedListObj && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedFolderKey(isSelected ? 'all' : fld.id)
-                    }
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
+                    onClick={() => handleSelectList(selectedListObj.id)}
+                    className={`font-semibold truncate max-w-[160px] transition-colors cursor-pointer ${
+                      selectedGroupId === 'all' && selectedTaskId === 'all'
+                        ? 'text-slate-900 dark:text-white'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
+                    }`}
                   >
-                    {fld.parentFolderId && (
-                      <CornerDownRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:-scale-x-100" />
-                    )}
-                    {isCompletedArchive ? (
-                      <FolderCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    ) : isSelected ? (
-                      <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                    ) : (
-                      <Folder className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div
-                        title={fld.fullPath}
-                        className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate"
-                      >
-                        {fld.fullPath}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {fld.taskTitle}
-                        {isCompletedArchive ? ` · ${t.completedAutoFolderTag}` : ''}
-                        {fld.source === 'archived' && !isCompletedArchive
-                          ? ` · ${t.filesSourceArchived}`
-                          : ''}
-                      </div>
-                    </div>
+                    {selectedListObj.name}
                   </button>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      {fld.fileCount}
-                    </span>
+                </>
+              )}
+
+              {selectedGroupObj && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGroup(selectedGroupObj.id)}
+                    className={`font-semibold truncate max-w-[160px] transition-colors cursor-pointer ${
+                      selectedTaskId === 'all'
+                        ? 'text-slate-900 dark:text-white'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
+                    }`}
+                  >
+                    {selectedGroupObj.name}
+                  </button>
+                </>
+              )}
+
+              {selectedTaskObj && (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
+                  <button
+                    type="button"
+                    onClick={() => setBrowseTaskFolderId(null)}
+                    className={`font-semibold truncate max-w-[200px] transition-colors cursor-pointer ${
+                      !browseTaskFolderId
+                        ? 'text-slate-900 dark:text-white'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
+                    }`}
+                  >
+                    {selectedTaskObj.title}
+                  </button>
+                </>
+              )}
+
+              {browseFolderChain.map((fld, idx) => {
+                const isLast = idx === browseFolderChain.length - 1;
+                return (
+                  <React.Fragment key={fld.id}>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
                     <button
                       type="button"
-                      onClick={() =>
-                        onSelectNode({ type: 'task', id: fld.taskId })
-                      }
-                      title={t.filesOpenTaskButton}
-                      aria-label={`${t.filesOpenTaskButton} ${fld.taskTitle}`}
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      onClick={() => setBrowseTaskFolderId(fld.id)}
+                      className={`font-semibold truncate max-w-[180px] transition-colors cursor-pointer ${
+                        isLast
+                          ? 'text-slate-900 dark:text-white'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400'
+                      }`}
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      {fld.name}
                     </button>
-                  </div>
-                </div>
-              );
-            })}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {selectedTaskId !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => onSelectNode({ type: 'task', id: selectedTaskId })}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <span>{t.filesOpenTaskButton}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
-        </section>
-      )}
 
-      {/* Organized Files Sections */}
-      {filteredFiles.length === 0 && groupedSections.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-2">
-          <FolderOpen className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
-          <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
-            {t.filesLibraryEmpty}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {groupedSections.map((group) => (
-            <section
-              key={group.key}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
-            >
-              {/* Section Header */}
-              <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-                <div className="min-w-0 flex items-center gap-2">
-                  {(organizeBy === 'folders' || organizeBy === 'task') && (
-                    <FolderOpen className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
-                  )}
-                  {organizeBy === 'date' && (
-                    <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                      {group.title}
-                    </h3>
-                    {group.subtitle && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {group.subtitle}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {group.items.length}
-                  </span>
-                  {group.taskId && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSelectNode({ type: 'task', id: group.taskId! })
-                      }
-                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
-                    >
-                      {t.filesOpenTaskButton}
-                    </button>
-                  )}
-                </div>
-              </div>
+          {/* Explorer Contents (Strictly ONE level at a time — clean & uncluttered) */}
+          {browseFolderItems.length === 0 &&
+          (browseLevel !== 'task_root' && browseLevel !== 'task_folder'
+            ? true
+            : currentTaskDirectFiles.length === 0) ? (
+            <div className="p-10 text-center space-y-2.5">
+              <FolderOpen className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
+              <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
+                {t.filesLibraryEmpty}
+              </p>
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  {t.filesFilterClearButton}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div>
+              {renderFolderCardsOrRows(browseFolderItems)}
 
-              {/* Nested Sub-Folders inside the Task's Main Folder */}
-              {group.isMainTaskFolder &&
-                group.subfolders &&
-                group.subfolders.length > 0 && (
-                  <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 me-1">
-                      {t.filesSubfoldersLabel}:
-                    </span>
-                    {group.subfolders.map((sub) => {
-                      const isSubActive = selectedFolderKey === sub.id;
-                      const isCompletedSub = Boolean(sub.isCompletedArchiveFolder);
-                      return (
-                        <button
-                          key={sub.id}
-                          type="button"
-                          onClick={() =>
-                            setSelectedFolderKey(isSubActive ? 'all' : sub.id)
-                          }
-                          title={sub.fullPath}
-                          className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                            isSubActive
-                              ? isCompletedSub
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-indigo-600 text-white'
-                              : isCompletedSub
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/80'
-                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-600'
-                          }`}
-                        >
-                          {sub.parentFolderId && (
-                            <CornerDownRight className="w-3 h-3 shrink-0 opacity-65 rtl:-scale-x-100" />
-                          )}
-                          {isCompletedSub ? (
-                            <FolderCheck className="w-3.5 h-3.5 shrink-0" />
-                          ) : (
-                            <Folder className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                          )}
-                          <span className="max-w-[200px] truncate">{sub.fullPath}</span>
-                          <span className="font-mono text-[10px] opacity-80">
-                            ({sub.fileCount})
-                          </span>
-                        </button>
-                      );
-                    })}
+              {(browseLevel === 'task_root' || browseLevel === 'task_folder') &&
+                currentTaskDirectFiles.length > 0 && (
+                  <div
+                    className={
+                      browseFolderItems.length > 0
+                        ? 'border-t border-slate-200 dark:border-slate-800'
+                        : ''
+                    }
+                  >
+                    {renderFileRows(currentTaskDirectFiles, false)}
                   </div>
                 )}
-
-              {group.items.length === 0 ? (
-                <div className="px-4 py-6 text-center text-xs text-slate-400">
-                  {t.noFilesInFolderLabel}
-                </div>
-              ) : viewMode === 'list' ? (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {group.items.map((entry) => (
-                    <div
-                      key={entry.id}
-                      data-testid={`library-file-row-${entry.id}`}
-                      className="px-4 py-2.5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setPreviewEntry(entry)}
-                        className="flex items-center gap-3 min-w-0 flex-1 text-start cursor-pointer"
-                      >
-                        {entry.attachment.type === 'photo' ? (
-                          <img
-                            src={entry.attachment.url}
-                            alt={entry.attachment.name}
-                            referrerPolicy="no-referrer"
-                            className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800"
-                          />
-                        ) : (
-                          <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                            {renderCategoryIcon(entry.category)}
-                          </div>
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {entry.attachment.name}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            <span className="truncate max-w-[180px]">
-                              {entry.taskTitle}
-                            </span>
-                            {(entry.folderPath || entry.folderName) && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span
-                                  title={entry.folderPath || entry.folderName}
-                                  className="text-indigo-600 dark:text-indigo-400 truncate max-w-[200px]"
-                                >
-                                  {entry.folderPath || entry.folderName}
-                                </span>
-                              </>
-                            )}
-                            {entry.source === 'archived' && entry.renewalCycleNumber && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-violet-600 dark:text-violet-400 font-medium">
-                                  {t.renewalCycleLabel} #{entry.renewalCycleNumber}
-                                </span>
-                              </>
-                            )}
-                            <span aria-hidden="true">·</span>
-                            <span>{getCategoryLabel(entry.category)}</span>
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-3 shrink-0 ms-auto">
-                        <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                          <span>{formatDateTimeStamp(entry.addedAt)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatFileSize(entry.attachment.sizeBytes)}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewEntry(entry)}
-                            title={t.previewFileButton}
-                            aria-label={`${t.previewFileButton} ${entry.attachment.name}`}
-                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownload(entry.attachment)}
-                            title={t.download}
-                            aria-label={`${t.download} ${entry.attachment.name}`}
-                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSelectNode({ type: 'task', id: entry.taskId })
-                            }
-                            title={t.filesOpenTaskButton}
-                            aria-label={`${t.filesOpenTaskButton} ${entry.taskTitle}`}
-                            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {group.items.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col justify-between bg-slate-50/40 dark:bg-slate-950/40"
-                    >
-                      {entry.attachment.type === 'photo' ? (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewEntry(entry)}
-                          className="h-36 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden block cursor-pointer"
-                        >
-                          <img
-                            src={entry.attachment.url}
-                            alt={entry.attachment.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewEntry(entry)}
-                          className="h-24 w-full bg-slate-100/70 dark:bg-slate-800/50 flex flex-col items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          {renderCategoryIcon(entry.category, 'w-6 h-6')}
-                          <span className="text-[11px] font-medium text-slate-500">
-                            {getCategoryLabel(entry.category)}
-                          </span>
-                        </button>
-                      )}
-
-                      <div className="p-3 space-y-1.5">
-                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {entry.attachment.name}
-                        </div>
-                        <div
-                          title={entry.folderPath || entry.folderName || entry.taskTitle}
-                          className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
-                        >
-                          {entry.taskTitle}
-                          {entry.folderPath || entry.folderName
-                            ? ` · ${entry.folderPath || entry.folderName}`
-                            : ''}
-                        </div>
-                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 font-mono tabular-nums">
-                          <span>
-                            {entry.source === 'archived' && entry.renewalCycleNumber
-                              ? `${t.renewalCycleLabel} #${entry.renewalCycleNumber}`
-                              : formatFileSize(entry.attachment.sizeBytes)}
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewEntry(entry)}
-                              aria-label={t.previewFileButton}
-                              className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDownload(entry.attachment)}
-                              aria-label={t.download}
-                              className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSelectNode({ type: 'task', id: entry.taskId })
-                              }
-                              aria-label={t.filesOpenTaskButton}
-                              className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-blue-600 dark:text-blue-400 cursor-pointer"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
-        </div>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Built-in File & Photo Preview Modal */}
@@ -1058,7 +1521,15 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                     {att.name}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    <span>{previewEntry.taskTitle}</span>
+                    <span>
+                      {[
+                        previewEntry.workspaceFolderName,
+                        previewEntry.projectName,
+                        previewEntry.taskTitle,
+                      ]
+                        .filter(Boolean)
+                        .join(' / ')}
+                    </span>
                     {(previewEntry.folderPath || previewEntry.folderName) && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -1147,7 +1618,8 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                         {att.name}
                       </p>
                       <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                        {formatFileSize(att.sizeBytes)} · {att.mimeType || 'application/octet-stream'}
+                        {formatFileSize(att.sizeBytes)} ·{' '}
+                        {att.mimeType || 'application/octet-stream'}
                       </p>
                     </div>
                     <button

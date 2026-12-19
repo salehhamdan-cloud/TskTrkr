@@ -142,6 +142,24 @@ export interface TranslationDictionary {
   mainTaskFolderRootOption: string;
   completedAutoFolderTag: string;
   subfoldersCountLabel: string;
+  filesBrowseMode: string;
+  filesAllFilesMode: string;
+  filesFilterListLabel: string;
+  filesFilterAllLists: string;
+  filesFilterGroupLabel: string;
+  filesFilterAllGroups: string;
+  filesFilterFolderNameLabel: string;
+  filesFilterAllFolders: string;
+  filesFilterClearButton: string;
+  filesFilterToggleButton: string;
+  filesBreadcrumbHome: string;
+  filesGoBackButton: string;
+  filesSortByLabel: string;
+  filesSortSize: string;
+  filesGroupsCountLabel: string;
+  filesTasksCountLabel: string;
+  filesShowingCountLabel: string;
+  filesTypeAllOption: string;
   attachmentCaptionPlaceholder: string;
   uploadPhotoButton: string;
   attachFileButton: string;
@@ -728,6 +746,24 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     mainTaskFolderRootOption: 'Main Task Folder (Root)',
     completedAutoFolderTag: 'Completed Archive',
     subfoldersCountLabel: 'sub-folders',
+    filesBrowseMode: 'Browse',
+    filesAllFilesMode: 'All Files',
+    filesFilterListLabel: 'List',
+    filesFilterAllLists: 'All Lists',
+    filesFilterGroupLabel: 'Group',
+    filesFilterAllGroups: 'All Groups',
+    filesFilterFolderNameLabel: 'Folder Name',
+    filesFilterAllFolders: 'All Folders',
+    filesFilterClearButton: 'Clear Filters',
+    filesFilterToggleButton: 'Filters',
+    filesBreadcrumbHome: 'All Files',
+    filesGoBackButton: 'Back',
+    filesSortByLabel: 'Sort',
+    filesSortSize: 'Size',
+    filesGroupsCountLabel: 'groups',
+    filesTasksCountLabel: 'tasks',
+    filesShowingCountLabel: 'Showing',
+    filesTypeAllOption: 'All Types',
     attachmentCaptionPlaceholder: 'Caption or file note (optional)...',
     uploadPhotoButton: 'Add Photo',
     attachFileButton: 'Add File',
@@ -1299,6 +1335,24 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     mainTaskFolderRootOption: 'مجلد المهمة الرئيسي',
     completedAutoFolderTag: 'أرشيف مكتمل',
     subfoldersCountLabel: 'مجلدات فرعية',
+    filesBrowseMode: 'تصفح',
+    filesAllFilesMode: 'كل الملفات',
+    filesFilterListLabel: 'القائمة',
+    filesFilterAllLists: 'جميع القوائم',
+    filesFilterGroupLabel: 'المجموعة',
+    filesFilterAllGroups: 'جميع المجموعات',
+    filesFilterFolderNameLabel: 'اسم المجلد',
+    filesFilterAllFolders: 'جميع المجلدات',
+    filesFilterClearButton: 'مسح التصفية',
+    filesFilterToggleButton: 'تصفية',
+    filesBreadcrumbHome: 'جميع الملفات',
+    filesGoBackButton: 'رجوع',
+    filesSortByLabel: 'ترتيب',
+    filesSortSize: 'الحجم',
+    filesGroupsCountLabel: 'مجموعات',
+    filesTasksCountLabel: 'مهام',
+    filesShowingCountLabel: 'عرض',
+    filesTypeAllOption: 'كل الأنواع',
     attachmentCaptionPlaceholder: 'وصف الصورة أو الملف (اختياري)...',
     uploadPhotoButton: 'إرفاق صورة',
     attachFileButton: 'إرفاق ملف',
@@ -1870,6 +1924,24 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     mainTaskFolderRootOption: 'תיקיית המשימה הראשית',
     completedAutoFolderTag: 'ארכיון הושלם',
     subfoldersCountLabel: 'תיקיות משנה',
+    filesBrowseMode: 'עיון',
+    filesAllFilesMode: 'כל הקבצים',
+    filesFilterListLabel: 'רשימה',
+    filesFilterAllLists: 'כל הרשימות',
+    filesFilterGroupLabel: 'קבוצה',
+    filesFilterAllGroups: 'כל הקבוצות',
+    filesFilterFolderNameLabel: 'שם תיקייה',
+    filesFilterAllFolders: 'כל התיקיות',
+    filesFilterClearButton: 'נקה סינון',
+    filesFilterToggleButton: 'סינון',
+    filesBreadcrumbHome: 'כל הקבצים',
+    filesGoBackButton: 'חזרה',
+    filesSortByLabel: 'מיון',
+    filesSortSize: 'גודל',
+    filesGroupsCountLabel: 'קבוצות',
+    filesTasksCountLabel: 'משימות',
+    filesShowingCountLabel: 'מציג',
+    filesTypeAllOption: 'כל הסוגים',
     attachmentCaptionPlaceholder: 'כיתוב לתמונה או לקובץ (אופציונלי)...',
     uploadPhotoButton: 'הוסף תמונה',
     attachFileButton: 'הוסף קובץ',
