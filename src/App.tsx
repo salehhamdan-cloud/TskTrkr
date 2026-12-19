@@ -74,6 +74,7 @@ import {
   removeTagFromTask,
   reorderFolders,
   reorderProjects,
+  reorderTasks,
   reorderTodosInTask,
   rescheduleTaskDueDate,
   restoreTrashItem,
@@ -124,6 +125,7 @@ import { ConfirmDeleteModal, ConfirmDeleteState } from './components/ConfirmDele
 import { TrashView } from './components/TrashView';
 import { NotificationCenter } from './components/NotificationCenter';
 import { MoveItemModal, MoveModalTarget } from './components/MoveItemModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 
 export default function App() {
   const [lang, setLangState] = useState<LanguageCode>(() => loadSavedLanguage());
@@ -714,6 +716,10 @@ export default function App() {
 
   const handleReorderProjects = (sourceProjectId: string, targetProjectId: string) => {
     commitWorkspace((prev) => reorderProjects(prev, sourceProjectId, targetProjectId));
+  };
+
+  const handleReorderTasks = (sourceTaskId: string, targetTaskId: string) => {
+    commitWorkspace((prev) => reorderTasks(prev, sourceTaskId, targetTaskId));
   };
 
   const handleDuplicateFolder = (folderId: string, openAfter = false) => {
@@ -1818,6 +1824,9 @@ export default function App() {
             <Search className="w-4 h-4 shrink-0" />
           </button>
 
+          {/* Install App (Android / iOS) Button */}
+          <PWAInstallButton t={t} variant="compact" />
+
           {/* Lock App Button */}
           <button
             type="button"
@@ -1888,6 +1897,7 @@ export default function App() {
                 setMoveModalTarget({ type: 'task', taskId })
               }
               onDuplicateTask={(taskId) => handleDuplicateTask(taskId, false)}
+              onReorderTasks={handleReorderTasks}
               onDeleteTask={handleDeleteTask}
               onTogglePinProject={handleTogglePinProject}
               onTogglePinTask={handleTogglePinTask}
@@ -1959,6 +1969,7 @@ export default function App() {
                     setIsMobileSidebarOpen(false);
                     handleDuplicateTask(taskId, false);
                   }}
+                  onReorderTasks={handleReorderTasks}
                   onDeleteTask={handleDeleteTask}
                   onTogglePinProject={handleTogglePinProject}
                   onTogglePinTask={handleTogglePinTask}
@@ -2346,6 +2357,9 @@ export default function App() {
         t={t}
         onCancel={() => setConfirmDeleteState(null)}
       />
+
+      {/* Offline Status Indicator */}
+      <OfflineIndicator t={t} />
     </div>
   );
 }

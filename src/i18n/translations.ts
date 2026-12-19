@@ -479,6 +479,27 @@ export interface TranslationDictionary {
   restoreMergeSuccess: string;
   backupTypeFull: string;
   backupTypeLite: string;
+  sidebarReorderModeButton: string;
+  sidebarDoneReorderingButton: string;
+  calendarYearView: string;
+  calendarRenewingOnlyFilter: string;
+  calendarAllTasksFilter: string;
+  calendarNoRenewingTasks: string;
+  calendarRenewalsCountLabel: string;
+  calendarProjectedBadge: string;
+  calendarAgendaView: string;
+  calendarGridView: string;
+  installAndroidIosButton: string;
+  installModalTitle: string;
+  installTabAndroid: string;
+  installTabIos: string;
+  androidInstallStep1: string;
+  androidInstallStep2: string;
+  androidInstallStep3: string;
+  iosInstallStep3: string;
+  installNativeNowButton: string;
+  installOpenInBrowserNote: string;
+  offlineIndicatorText: string;
 }
 
 export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
@@ -949,6 +970,27 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     restoreMergeSuccess: 'Backup merged safely into your workspace.',
     backupTypeFull: 'Full',
     backupTypeLite: 'Lite',
+    sidebarReorderModeButton: 'Reorder',
+    sidebarDoneReorderingButton: 'Done',
+    calendarYearView: 'Year View',
+    calendarRenewingOnlyFilter: 'Renewing Only',
+    calendarAllTasksFilter: 'All Tasks',
+    calendarNoRenewingTasks: 'No renewing tasks scheduled in this period. Set a repeat rule on any task to track it here.',
+    calendarRenewalsCountLabel: 'renewals',
+    calendarProjectedBadge: 'Next Renewal',
+    calendarAgendaView: 'Agenda View',
+    calendarGridView: 'Calendar Grid',
+    installAndroidIosButton: 'Install App (Android / iOS)',
+    installModalTitle: 'Install App on Android & iOS',
+    installTabAndroid: 'Android',
+    installTabIos: 'iPhone / iPad (iOS)',
+    androidInstallStep1: '1. Open this app in Google Chrome or Samsung Internet on your Android phone.',
+    androidInstallStep2: '2. Tap the browser menu (⋮) in the top-right corner.',
+    androidInstallStep3: '3. Tap "Install app" or "Add to Home screen" and confirm.',
+    iosInstallStep3: '3. Tap "Add" in the top-right corner to place the app icon on your Home Screen.',
+    installNativeNowButton: 'Install Directly Now',
+    installOpenInBrowserNote: 'Tip: If viewing inside an embedded preview, open the app URL directly in Chrome (Android) or Safari (iOS) to install.',
+    offlineIndicatorText: 'Offline Mode — Changes are saved locally on this device.',
   },
   ar: {
     appName: 'متتبع المهام',
@@ -1417,6 +1459,27 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     restoreMergeSuccess: 'تم دمج النسخة الاحتياطية بنجاح.',
     backupTypeFull: 'كاملة',
     backupTypeLite: 'خفيفة',
+    sidebarReorderModeButton: 'ترتيب',
+    sidebarDoneReorderingButton: 'تم',
+    calendarYearView: 'عرض سنوي',
+    calendarRenewingOnlyFilter: 'المتجددة فقط',
+    calendarAllTasksFilter: 'كل المهام',
+    calendarNoRenewingTasks: 'لا توجد مهام متجددة في هذه الفترة. فعّل خيار التكرار لأي مهمة لتظهر هنا.',
+    calendarRenewalsCountLabel: 'تجديدات',
+    calendarProjectedBadge: 'التجديد القادم',
+    calendarAgendaView: 'عرض الأجندة',
+    calendarGridView: 'شبكة التقويم',
+    installAndroidIosButton: 'تثبيت التطبيق (Android / iOS)',
+    installModalTitle: 'تثبيت التطبيق على Android و iOS',
+    installTabAndroid: 'أندرويد (Android)',
+    installTabIos: 'آيفون / آيباد (iOS)',
+    androidInstallStep1: '1. افتح التطبيق في متصفح Google Chrome أو Samsung Internet على هاتفك.',
+    androidInstallStep2: '2. اضغط على قائمة المتصفح (⋮) في الزاوية العلوية.',
+    androidInstallStep3: '3. اختر "تثبيت التطبيق" أو "إضافة إلى الشاشة الرئيسية" ثم أكّد التثبيت.',
+    iosInstallStep3: '3. اضغط على "إضافة" في الزاوية العلوية لتثبيت أيقونة التطبيق على الشاشة الرئيسية.',
+    installNativeNowButton: 'تثبيت مباشر الآن',
+    installOpenInBrowserNote: 'ملاحظة: إذا كنت تتصفح داخل معاينة مدمجة، افتح رابط التطبيق مباشرة في Chrome (أندرويد) أو Safari (آيفون) للتثبيت.',
+    offlineIndicatorText: 'وضع عدم الاتصال — يتم حفظ جميع التغييرات محلياً على جهازك.',
   },
   he: {
     appName: 'מעקב משימות Task Tracker',
@@ -1885,6 +1948,27 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     restoreMergeSuccess: 'הגיבוי מוזג בהצלחה לתוך סביבת העבודה.',
     backupTypeFull: 'מלא',
     backupTypeLite: 'קל',
+    sidebarReorderModeButton: 'סדר',
+    sidebarDoneReorderingButton: 'סיום',
+    calendarYearView: 'תצוגת שנה',
+    calendarRenewingOnlyFilter: 'מתחדשות בלבד',
+    calendarAllTasksFilter: 'כל המשימות',
+    calendarNoRenewingTasks: 'אין משימות מתחדשות מתוזמנות בתקופה זו. הגדר תדירות חזרה למשימה כדי לעקוב אחריה כאן.',
+    calendarRenewalsCountLabel: 'חידושים',
+    calendarProjectedBadge: 'חידוש הבא',
+    calendarAgendaView: 'תצוגת סדר יום',
+    calendarGridView: 'תצוגת לוח',
+    installAndroidIosButton: 'התקן אפליקציה (Android / iOS)',
+    installModalTitle: 'התקנת האפליקציה ב-Android וב-iOS',
+    installTabAndroid: 'אנדרואיד (Android)',
+    installTabIos: 'אייפון / אייפד (iOS)',
+    androidInstallStep1: '1. פתח את האפליקציה בדפדפן Chrome או Samsung Internet בטלפון.',
+    androidInstallStep2: '2. הקש על תפריט הדפדפן (⋮) בפינה העליונה.',
+    androidInstallStep3: '3. בחר "התקן אפליקציה" (Install app) או "הוסף למסך הבית" ואשר.',
+    iosInstallStep3: '3. הקש על "הוסף" (Add) בפינה העליונה כדי להוסיף את האפליקציה למסך הבית.',
+    installNativeNowButton: 'התקן ישירות עכשיו',
+    installOpenInBrowserNote: 'טיפ: אם האפליקציה פתוחה בתוך תצוגה מקדימה, פתח את הקישור ישירות ב-Chrome (אנדרואיד) או ב-Safari (אייפון) כדי להתקין.',
+    offlineIndicatorText: 'מצב אופליין — כל השינויים נשמרים מקומית במכשיר.',
   },
 };
 

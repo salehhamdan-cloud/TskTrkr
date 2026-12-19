@@ -2072,6 +2072,54 @@ export function computeNextDueDate(
 }
 
 /**
+ * Returns true when a task has an active recurrence / renewal rule.
+ */
+export function isRecurringTask(
+  task: Pick<TaskItem, 'recurrence'>
+): boolean {
+  return Boolean(task.recurrence && task.recurrence.frequency !== 'none');
+}
+
+/**
+ * Returns all calendar dates (actual due date + projected future renewals)
+ * for a task that fall within [rangeStartStr, rangeEndStr] (YYYY-MM-DD).
+ */
+export function getTaskCalendarDatesInRange(
+  task: Pick<TaskItem, 'dueDate' | 'recurrence'>,
+  rangeStartStr: string,
+  rangeEndStr: string
+): Array<{ dateStr: string; isProjected: boolean }> {
+  const baseDateStr = (task.dueDate || '').trim();
+  if (!baseDateStr) return [];
+
+  const results: Array<{ dateStr: string; isProjected: boolean }> = [];
+  const seen = new Set<string>();
+
+  if (baseDateStr >= rangeStartStr && baseDateStr <= rangeEndStr) {
+    results.push({ dateStr: baseDateStr, isProjected: false });
+    seen.add(baseDateStr);
+  }
+
+  if (!isRecurringTask(task)) {
+    return results;
+  }
+
+  let cursor = baseDateStr;
+  const maxIterations = 400;
+  for (let step = 0; step < maxIterations; step++) {
+    const next = computeNextDueDate(cursor, task.recurrence);
+    if (!next || next === cursor || next > rangeEndStr) break;
+    cursor = next;
+    if (cursor >= rangeStartStr && cursor <= rangeEndStr && !seen.has(cursor)) {
+      seen.add(cursor);
+      results.push({ dateStr: cursor, isProjected: true });
+    }
+  }
+
+  return results;
+}
+
+/**
  * Formats a human-readable summary of a task's recurrence rule (localized when `t` is passed).
  */
 export function formatRecurrenceSummary(
@@ -2823,6 +2871,31 @@ export function reorderProjects(
   return {
     ...state,
     projects: nextProjects,
+  };
+}
+
+/**
+ * Reorders tasks by moving sourceTaskId to targetTaskId's position.
+ */
+export function reorderTasks(
+  state: WorkspaceState,
+  sourceTaskId: string,
+  targetTaskId: string
+): WorkspaceState {
+  if (!sourceTaskId || !targetTaskId || sourceTaskId === targetTaskId) {
+    return state;
+  }
+  const fromIndex = state.tasks.findIndex((t) => t.id === sourceTaskId);
+  const toIndex = state.tasks.findIndex((t) => t.id === targetTaskId);
+  if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) {
+    return state;
+  }
+  const nextTasks = [...state.tasks];
+  const [moved] = nextTasks.splice(fromIndex, 1);
+  nextTasks.splice(toIndex, 0, moved);
+  return {
+    ...state,
+    tasks: nextTasks,
   };
 }
 

@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
+  ArrowUpDown,
   BarChart3,
   Bell,
   Calendar,
@@ -13,6 +14,7 @@ import {
   Copy,
   Folder,
   FolderPlus,
+  GripVertical,
   Layers,
   MoreVertical,
   Pencil,
@@ -60,6 +62,7 @@ interface SidebarTreeProps {
   onMoveProject?: (projectId: string) => void;
   onMoveTask?: (taskId: string) => void;
   onDuplicateTask?: (taskId: string) => void;
+  onReorderTasks?: (sourceTaskId: string, targetTaskId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
   onDeleteTask: (taskId: string) => void;
@@ -90,6 +93,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   onMoveProject,
   onMoveTask,
   onDuplicateTask,
+  onReorderTasks,
   onTogglePinProject,
   onTogglePinTask,
   onDeleteTask,
@@ -128,11 +132,14 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [editingProjectName, setEditingProjectName] = useState('');
 
-  // Drag-and-drop reorder state for folders and projects
+  // Drag-and-drop & Reorder Mode state for folders, projects, and tasks
+  const [isReorderMode, setIsReorderMode] = useState(false);
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
   const [dragOverProjectId, setDragOverProjectId] = useState<string | null>(null);
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
 
   // Compact single-button row action menu (replaces crowded multi-icon strips)
   const [openRowMenu, setOpenRowMenu] = useState<{
@@ -256,6 +263,12 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
     openRowMenu?.type === 'task'
       ? tasks.find((tsk) => tsk.id === openRowMenu.id)
       : undefined;
+  const activeMenuSiblingTasks = activeMenuTask
+    ? tasks.filter((tsk) => tsk.projectId === activeMenuTask.projectId)
+    : [];
+  const activeMenuTaskIndex = activeMenuTask
+    ? activeMenuSiblingTasks.findIndex((tsk) => tsk.id === activeMenuTask.id)
+    : -1;
 
   return (
     <aside
@@ -454,20 +467,50 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
         </div>
       )}
 
-      {/* Folders Header + Add Folder Action */}
-      <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+      {/* Folders Header + Reorder Mode Toggle + Add Folder Action */}
+      <div className="px-3.5 pt-4 pb-2 flex items-center justify-between gap-1.5">
+        <span className="text-xs font-bold text-slate-500 dark:text-slate-400 truncate">
           {t.foldersHeader}
         </span>
-        <button
-          type="button"
-          onClick={() => setIsAddingFolder((v) => !v)}
-          aria-label={t.addFolder}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer"
-        >
-          <FolderPlus className="w-3.5 h-3.5" />
-          <span>{t.addFolder}</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {(onReorderFolders || onReorderProjects || onReorderTasks) && (
+            <button
+              type="button"
+              data-testid="sidebar-reorder-toggle-btn"
+              onClick={() => {
+                setIsReorderMode((prev) => !prev);
+                setOpenRowMenu(null);
+              }}
+              aria-pressed={isReorderMode}
+              title={
+                isReorderMode
+                  ? t.sidebarDoneReorderingButton
+                  : t.sidebarReorderModeButton
+              }
+              className={`h-6 px-2 rounded-md inline-flex items-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                isReorderMode
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700'
+              }`}
+            >
+              <ArrowUpDown className="w-3 h-3 shrink-0" />
+              <span>
+                {isReorderMode
+                  ? t.sidebarDoneReorderingButton
+                  : t.sidebarReorderModeButton}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsAddingFolder((v) => !v)}
+            aria-label={t.addFolder}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer"
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+            <span>{t.addFolder}</span>
+          </button>
+        </div>
       </div>
 
       {/* Inline Add Folder Input */}
@@ -510,7 +553,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
         }}
         className="flex-1 overflow-y-auto px-2 pb-6 space-y-1.5"
       >
-        {folders.map((folder) => {
+        {folders.map((folder, folderIdx) => {
           const isFolderExpanded = expandedFolders[folder.id] ?? true;
           const isFolderSelected =
             selectedNode.type === 'folder' && selectedNode.id === folder.id;
@@ -620,6 +663,9 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                   } ${isDraggingFolder ? 'opacity-50' : ''}`}
                 >
                   <div className="flex items-center gap-1 min-w-0 flex-1">
+                    {isReorderMode && canReorderFolders && (
+                      <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0 cursor-grab" />
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleFolderExpand(folder.id)}
@@ -646,22 +692,61 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                     </button>
                   </div>
 
-                  {/* Single Compact Menu Button */}
-                  <button
-                    type="button"
-                    data-sidebar-menu-trigger="true"
-                    data-testid={`sidebar-folder-menu-btn-${folder.id}`}
-                    onClick={(e) => toggleRowActionMenu(e, 'folder', folder.id)}
-                    aria-label={`${t.editFolder} ${folderDisplayName}`}
-                    aria-expanded={isFolderMenuOpen}
-                    className={`w-6 h-6 inline-flex items-center justify-center rounded-md shrink-0 transition-colors cursor-pointer ${
-                      isFolderMenuOpen
-                        ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
-                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
-                    }`}
-                  >
-                    <MoreVertical className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Inline Reorder Arrows in Reorder Mode OR Single Compact Menu Button */}
+                  {isReorderMode ? (
+                    canReorderFolders ? (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          data-testid={`sidebar-inline-folder-up-${folder.id}`}
+                          disabled={folderIdx <= 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (folderIdx > 0 && onReorderFolders) {
+                              onReorderFolders(folder.id, folders[folderIdx - 1].id);
+                            }
+                          }}
+                          aria-label={t.moveItemUp}
+                          title={t.moveItemUp}
+                          className="w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`sidebar-inline-folder-down-${folder.id}`}
+                          disabled={folderIdx >= folders.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (folderIdx < folders.length - 1 && onReorderFolders) {
+                              onReorderFolders(folder.id, folders[folderIdx + 1].id);
+                            }
+                          }}
+                          aria-label={t.moveItemDown}
+                          title={t.moveItemDown}
+                          className="w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : null
+                  ) : (
+                    <button
+                      type="button"
+                      data-sidebar-menu-trigger="true"
+                      data-testid={`sidebar-folder-menu-btn-${folder.id}`}
+                      onClick={(e) => toggleRowActionMenu(e, 'folder', folder.id)}
+                      aria-label={`${t.editFolder} ${folderDisplayName}`}
+                      aria-expanded={isFolderMenuOpen}
+                      className={`w-6 h-6 inline-flex items-center justify-center rounded-md shrink-0 transition-colors cursor-pointer ${
+                        isFolderMenuOpen
+                          ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                          : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                      }`}
+                    >
+                      <MoreVertical className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -703,7 +788,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
               {/* Nested Projects inside Folder */}
               {isFolderExpanded && (
                 <div className="ms-2.5 ps-1.5 border-s border-slate-200 dark:border-slate-800 space-y-1">
-                  {folderProjects.map((project) => {
+                  {folderProjects.map((project, projectIdx) => {
                     const isProjectExpanded = expandedProjects[project.id] ?? true;
                     const isProjectSelected =
                       selectedNode.type === 'project' && selectedNode.id === project.id;
@@ -823,6 +908,13 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                             } ${isDraggingProject ? 'opacity-50' : ''}`}
                           >
                             <div className="flex items-center gap-1 min-w-0 flex-1">
+                              {isReorderMode && canReorderProjects && (
+                                <GripVertical
+                                  className={`w-3.5 h-3.5 shrink-0 cursor-grab ${
+                                    isProjectSelected ? 'text-blue-200' : 'text-slate-400'
+                                  }`}
+                                />
+                              )}
                               <button
                                 type="button"
                                 onClick={() => toggleProjectExpand(project.id)}
@@ -854,33 +946,89 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                               </button>
                             </div>
 
-                            {/* Single Compact Menu Button */}
-                            <button
-                              type="button"
-                              data-sidebar-menu-trigger="true"
-                              data-testid={`sidebar-project-menu-btn-${project.id}`}
-                              onClick={(e) => toggleRowActionMenu(e, 'project', project.id)}
-                              aria-label={`${t.editProject} ${projectDisplayName}`}
-                              aria-expanded={isProjectMenuOpen}
-                              className={`w-6 h-6 inline-flex items-center justify-center rounded-md shrink-0 transition-colors cursor-pointer ${
-                                isProjectSelected
-                                  ? isProjectMenuOpen
-                                    ? 'bg-white/25 text-white'
-                                    : 'text-blue-100 hover:text-white hover:bg-white/15'
-                                  : isProjectMenuOpen
-                                  ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
-                                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
-                              }`}
-                            >
-                              <MoreVertical className="w-3.5 h-3.5" />
-                            </button>
+                            {/* Inline Reorder Arrows in Reorder Mode OR Single Compact Menu Button */}
+                            {isReorderMode ? (
+                              canReorderProjects ? (
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    data-testid={`sidebar-inline-project-up-${project.id}`}
+                                    disabled={projectIdx <= 0}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (projectIdx > 0 && onReorderProjects) {
+                                        onReorderProjects(
+                                          project.id,
+                                          folderProjects[projectIdx - 1].id
+                                        );
+                                      }
+                                    }}
+                                    aria-label={t.moveItemUp}
+                                    title={t.moveItemUp}
+                                    className={`w-6 h-6 inline-flex items-center justify-center rounded-md disabled:opacity-30 disabled:pointer-events-none cursor-pointer ${
+                                      isProjectSelected
+                                        ? 'text-white hover:bg-white/20'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    }`}
+                                  >
+                                    <ArrowUp className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`sidebar-inline-project-down-${project.id}`}
+                                    disabled={projectIdx >= folderProjects.length - 1}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (
+                                        projectIdx < folderProjects.length - 1 &&
+                                        onReorderProjects
+                                      ) {
+                                        onReorderProjects(
+                                          project.id,
+                                          folderProjects[projectIdx + 1].id
+                                        );
+                                      }
+                                    }}
+                                    aria-label={t.moveItemDown}
+                                    title={t.moveItemDown}
+                                    className={`w-6 h-6 inline-flex items-center justify-center rounded-md disabled:opacity-30 disabled:pointer-events-none cursor-pointer ${
+                                      isProjectSelected
+                                        ? 'text-white hover:bg-white/20'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    }`}
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : null
+                            ) : (
+                              <button
+                                type="button"
+                                data-sidebar-menu-trigger="true"
+                                data-testid={`sidebar-project-menu-btn-${project.id}`}
+                                onClick={(e) => toggleRowActionMenu(e, 'project', project.id)}
+                                aria-label={`${t.editProject} ${projectDisplayName}`}
+                                aria-expanded={isProjectMenuOpen}
+                                className={`w-6 h-6 inline-flex items-center justify-center rounded-md shrink-0 transition-colors cursor-pointer ${
+                                  isProjectSelected
+                                    ? isProjectMenuOpen
+                                      ? 'bg-white/25 text-white'
+                                      : 'text-blue-100 hover:text-white hover:bg-white/15'
+                                    : isProjectMenuOpen
+                                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                                    : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                                }`}
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         )}
 
                         {/* Nested Tasks inside Project */}
                         {isProjectExpanded && projectTasks.length > 0 && (
                           <div className="ms-2.5 ps-1.5 border-s border-slate-200/80 dark:border-slate-800 space-y-0.5 py-0.5">
-                            {projectTasks.map((tsk) => {
+                            {projectTasks.map((tsk, taskIdx) => {
                               const isTaskSelected =
                                 selectedNode.type === 'task' && selectedNode.id === tsk.id;
                               const prog = calculateTaskProgress(tsk);
@@ -889,59 +1037,192 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 tsk.localizedTitle,
                                 lang
                               );
+                              const canReorderTasks =
+                                Boolean(onReorderTasks) && projectTasks.length > 1;
+                              const isDraggingTask = draggedTaskId === tsk.id;
+                              const isDragOverTask =
+                                dragOverTaskId === tsk.id &&
+                                draggedTaskId !== null &&
+                                draggedTaskId !== tsk.id;
                               const isTaskMenuOpen = openRowMenu?.key === `task:${tsk.id}`;
 
                               return (
                                 <div
                                   key={tsk.id}
+                                  data-testid={`sidebar-task-row-${tsk.id}`}
+                                  draggable={canReorderTasks}
+                                  onDragStart={(e) => {
+                                    if (!canReorderTasks) return;
+                                    e.stopPropagation();
+                                    setDraggedTaskId(tsk.id);
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    e.dataTransfer.setData('text/plain', `task:${tsk.id}`);
+                                  }}
+                                  onDragOver={(e) => {
+                                    if (
+                                      !canReorderTasks ||
+                                      !draggedTaskId ||
+                                      draggedTaskId === tsk.id ||
+                                      !projectTasks.some((item) => item.id === draggedTaskId)
+                                    ) {
+                                      return;
+                                    }
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    e.dataTransfer.dropEffect = 'move';
+                                    if (dragOverTaskId !== tsk.id) {
+                                      setDragOverTaskId(tsk.id);
+                                    }
+                                  }}
+                                  onDragLeave={(e) => {
+                                    e.stopPropagation();
+                                    if (dragOverTaskId === tsk.id) {
+                                      setDragOverTaskId(null);
+                                    }
+                                  }}
+                                  onDrop={(e) => {
+                                    if (!canReorderTasks || !onReorderTasks) return;
+                                    const raw = e.dataTransfer.getData('text/plain');
+                                    const sourceId =
+                                      draggedTaskId ||
+                                      (raw.startsWith('task:')
+                                        ? raw.slice('task:'.length)
+                                        : '');
+                                    if (
+                                      !sourceId ||
+                                      sourceId === tsk.id ||
+                                      !projectTasks.some((item) => item.id === sourceId)
+                                    ) {
+                                      return;
+                                    }
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    onReorderTasks(sourceId, tsk.id);
+                                    setDraggedTaskId(null);
+                                    setDragOverTaskId(null);
+                                  }}
+                                  onDragEnd={(e) => {
+                                    e.stopPropagation();
+                                    setDraggedTaskId(null);
+                                    setDragOverTaskId(null);
+                                  }}
                                   className={`group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1.5 text-xs transition-colors ${
-                                    isTaskSelected
+                                    isDragOverTask
+                                      ? 'ring-2 ring-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
+                                      : isTaskSelected
                                       ? 'bg-blue-600 text-white font-medium'
                                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
-                                  }`}
+                                  } ${isDraggingTask ? 'opacity-50' : ''}`}
                                 >
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onSelectNode({ type: 'task', id: tsk.id })
-                                    }
-                                    title={taskDisplayTitle}
-                                    className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
-                                  >
-                                    <CheckSquare className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                                    <span className="line-clamp-2 break-words leading-snug">
-                                      {taskDisplayTitle}
-                                    </span>
-                                  </button>
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <span
-                                      className={`font-mono tabular-nums text-[10px] ${
-                                        isTaskSelected
-                                          ? 'text-blue-100'
-                                          : 'text-slate-400 dark:text-slate-500'
-                                      }`}
-                                    >
-                                      {prog}%
-                                    </span>
+                                  <div className="flex items-center gap-1 min-w-0 flex-1">
+                                    {isReorderMode && canReorderTasks && (
+                                      <GripVertical
+                                        className={`w-3 h-3 shrink-0 cursor-grab ${
+                                          isTaskSelected ? 'text-blue-200' : 'text-slate-400'
+                                        }`}
+                                      />
+                                    )}
                                     <button
                                       type="button"
-                                      data-sidebar-menu-trigger="true"
-                                      data-testid={`sidebar-task-menu-btn-${tsk.id}`}
-                                      onClick={(e) => toggleRowActionMenu(e, 'task', tsk.id)}
-                                      aria-label={`${t.edit} ${taskDisplayTitle}`}
-                                      aria-expanded={isTaskMenuOpen}
-                                      className={`w-5 h-5 inline-flex items-center justify-center rounded shrink-0 transition-colors cursor-pointer ${
-                                        isTaskSelected
-                                          ? isTaskMenuOpen
-                                            ? 'bg-white/25 text-white'
-                                            : 'text-blue-100 hover:text-white hover:bg-white/15'
-                                          : isTaskMenuOpen
-                                          ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
-                                          : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
-                                      }`}
+                                      onClick={() =>
+                                        onSelectNode({ type: 'task', id: tsk.id })
+                                      }
+                                      title={taskDisplayTitle}
+                                      className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
                                     >
-                                      <MoreVertical className="w-3 h-3" />
+                                      <CheckSquare className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                                      <span className="line-clamp-2 break-words leading-snug">
+                                        {taskDisplayTitle}
+                                      </span>
                                     </button>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {isReorderMode ? (
+                                      canReorderTasks ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            data-testid={`sidebar-inline-task-up-${tsk.id}`}
+                                            disabled={taskIdx <= 0}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              if (taskIdx > 0 && onReorderTasks) {
+                                                onReorderTasks(
+                                                  tsk.id,
+                                                  projectTasks[taskIdx - 1].id
+                                                );
+                                              }
+                                            }}
+                                            aria-label={t.moveItemUp}
+                                            title={t.moveItemUp}
+                                            className={`w-5 h-5 inline-flex items-center justify-center rounded disabled:opacity-30 disabled:pointer-events-none cursor-pointer ${
+                                              isTaskSelected
+                                                ? 'text-white hover:bg-white/20'
+                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                            }`}
+                                          >
+                                            <ArrowUp className="w-3 h-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            data-testid={`sidebar-inline-task-down-${tsk.id}`}
+                                            disabled={taskIdx >= projectTasks.length - 1}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              if (
+                                                taskIdx < projectTasks.length - 1 &&
+                                                onReorderTasks
+                                              ) {
+                                                onReorderTasks(
+                                                  tsk.id,
+                                                  projectTasks[taskIdx + 1].id
+                                                );
+                                              }
+                                            }}
+                                            aria-label={t.moveItemDown}
+                                            title={t.moveItemDown}
+                                            className={`w-5 h-5 inline-flex items-center justify-center rounded disabled:opacity-30 disabled:pointer-events-none cursor-pointer ${
+                                              isTaskSelected
+                                                ? 'text-white hover:bg-white/20'
+                                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                            }`}
+                                          >
+                                            <ArrowDown className="w-3 h-3" />
+                                          </button>
+                                        </>
+                                      ) : null
+                                    ) : (
+                                      <>
+                                        <span
+                                          className={`font-mono tabular-nums text-[10px] ${
+                                            isTaskSelected
+                                              ? 'text-blue-100'
+                                              : 'text-slate-400 dark:text-slate-500'
+                                          }`}
+                                        >
+                                          {prog}%
+                                        </span>
+                                        <button
+                                          type="button"
+                                          data-sidebar-menu-trigger="true"
+                                          data-testid={`sidebar-task-menu-btn-${tsk.id}`}
+                                          onClick={(e) => toggleRowActionMenu(e, 'task', tsk.id)}
+                                          aria-label={`${t.edit} ${taskDisplayTitle}`}
+                                          aria-expanded={isTaskMenuOpen}
+                                          className={`w-5 h-5 inline-flex items-center justify-center rounded shrink-0 transition-colors cursor-pointer ${
+                                            isTaskSelected
+                                              ? isTaskMenuOpen
+                                                ? 'bg-white/25 text-white'
+                                                : 'text-blue-100 hover:text-white hover:bg-white/15'
+                                              : isTaskMenuOpen
+                                              ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                                              : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                                          }`}
+                                        >
+                                          <MoreVertical className="w-3 h-3" />
+                                        </button>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
                               );
@@ -1206,6 +1487,54 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
 
           {activeMenuTask && (
             <>
+              {onReorderTasks && activeMenuSiblingTasks.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-move-task-up-btn-${activeMenuTask.id}`}
+                    disabled={activeMenuTaskIndex <= 0}
+                    onClick={() => {
+                      if (activeMenuTaskIndex > 0) {
+                        onReorderTasks(
+                          activeMenuTask.id,
+                          activeMenuSiblingTasks[activeMenuTaskIndex - 1].id
+                        );
+                      }
+                      setOpenRowMenu(null);
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{t.moveItemUp}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-move-task-down-btn-${activeMenuTask.id}`}
+                    disabled={
+                      activeMenuTaskIndex < 0 ||
+                      activeMenuTaskIndex >= activeMenuSiblingTasks.length - 1
+                    }
+                    onClick={() => {
+                      if (
+                        activeMenuTaskIndex >= 0 &&
+                        activeMenuTaskIndex < activeMenuSiblingTasks.length - 1
+                      ) {
+                        onReorderTasks(
+                          activeMenuTask.id,
+                          activeMenuSiblingTasks[activeMenuTaskIndex + 1].id
+                        );
+                      }
+                      setOpenRowMenu(null);
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2 text-start text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{t.moveItemDown}</span>
+                  </button>
+                </>
+              )}
               {onDuplicateTask && (
                 <button
                   type="button"

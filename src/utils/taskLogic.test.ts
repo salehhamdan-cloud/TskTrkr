@@ -19,6 +19,8 @@ import {
   editTodoInTask,
   editUpdateInTask,
   formatFileSize,
+  getTaskCalendarDatesInRange,
+  isRecurringTask,
   removeFolder,
   removePhotoFromTodoInTask,
   removePhotoFromUpdateInTask,
@@ -26,6 +28,7 @@ import {
   removeTodoFromTask,
   reorderFolders,
   reorderProjects,
+  reorderTasks,
   reorderTodosInTask,
   resolveFilePreviewKind,
   searchWorkspace,
@@ -1638,6 +1641,92 @@ test('backupTools tracks backup health, computes storage levels, strips media fo
     'Updated From Phone'
   );
 });
+
+test('reorderTasks reorders tasks cleanly across the workspace task list', () => {
+  const state: WorkspaceState = {
+    folders: [{ id: 'fld-1', name: 'Work', createdAt: '2026-11-01T00:00:00Z' }],
+    projects: [
+      { id: 'prj-1', folderId: 'fld-1', name: 'Group 1', description: '', createdAt: '2026-11-01T00:00:00Z' },
+    ],
+    tasks: [
+      makeMockTask({ id: 'tsk-a', title: 'Task A' }),
+      makeMockTask({ id: 'tsk-b', title: 'Task B' }),
+      makeMockTask({ id: 'tsk-c', title: 'Task C' }),
+    ],
+  };
+
+  // Move Task C before Task A
+  const movedUp = reorderTasks(state, 'tsk-c', 'tsk-a');
+  assert.deepEqual(
+    movedUp.tasks.map((t) => t.id),
+    ['tsk-c', 'tsk-a', 'tsk-b']
+  );
+
+  // Move Task C after Task B (to target position of tsk-b)
+  const movedDown = reorderTasks(movedUp, 'tsk-c', 'tsk-b');
+  assert.deepEqual(
+    movedDown.tasks.map((t) => t.id),
+    ['tsk-a', 'tsk-b', 'tsk-c']
+  );
+
+  // No-op for identical or unknown IDs
+  assert.equal(reorderTasks(movedDown, 'tsk-a', 'tsk-a'), movedDown);
+  assert.equal(reorderTasks(movedDown, 'missing', 'tsk-a'), movedDown);
+  assert.equal(reorderTasks(movedDown, 'tsk-a', 'missing'), movedDown);
+});
+
+test('isRecurringTask and getTaskCalendarDatesInRange filter renewing tasks and project year occurrences', () => {
+  const oneOffTask = makeMockTask({
+    id: 'tsk-once',
+    dueDate: '2026-03-15',
+    recurrence: { frequency: 'none' },
+  });
+  const monthlyTask = makeMockTask({
+    id: 'tsk-monthly',
+    dueDate: '2026-01-10',
+    recurrence: { frequency: 'monthly' },
+  });
+  const quarterlyTask = makeMockTask({
+    id: 'tsk-quarterly',
+    dueDate: '2026-02-05',
+    recurrence: { frequency: 'custom', interval: 3, customUnit: 'months' },
+  });
+  const yearlyTask = makeMockTask({
+    id: 'tsk-yearly',
+    dueDate: '2025-08-20',
+    recurrence: { frequency: 'yearly' },
+  });
+
+  assert.equal(isRecurringTask(oneOffTask), false);
+  assert.equal(isRecurringTask(monthlyTask), true);
+  assert.equal(isRecurringTask(quarterlyTask), true);
+  assert.equal(isRecurringTask(yearlyTask), true);
+
+  // Non-recurring task only emits its single dueDate (not projected)
+  const onceDates = getTaskCalendarDatesInRange(oneOffTask, '2026-01-01', '2026-12-31');
+  assert.deepEqual(onceDates, [{ dateStr: '2026-03-15', isProjected: false }]);
+
+  // Monthly task starting Jan 10 emits 12 dates across 2026 (1 actual + 11 projected)
+  const monthlyDates = getTaskCalendarDatesInRange(monthlyTask, '2026-01-01', '2026-12-31');
+  assert.equal(monthlyDates.length, 12);
+  assert.deepEqual(monthlyDates[0], { dateStr: '2026-01-10', isProjected: false });
+  assert.deepEqual(monthlyDates[1], { dateStr: '2026-02-10', isProjected: true });
+  assert.deepEqual(monthlyDates[11], { dateStr: '2026-12-10', isProjected: true });
+
+  // Custom every-3-months task emits Feb, May, Aug, Nov in 2026
+  const quarterlyDates = getTaskCalendarDatesInRange(quarterlyTask, '2026-01-01', '2026-12-31');
+  assert.deepEqual(
+    quarterlyDates.map((d) => d.dateStr),
+    ['2026-02-05', '2026-05-05', '2026-08-05', '2026-11-05']
+  );
+  assert.equal(quarterlyDates[0].isProjected, false);
+  assert.equal(quarterlyDates[1].isProjected, true);
+
+  // Yearly task with dueDate in 2025 projects into 2026 cleanly
+  const yearlyIn2026 = getTaskCalendarDatesInRange(yearlyTask, '2026-01-01', '2026-12-31');
+  assert.deepEqual(yearlyIn2026, [{ dateStr: '2026-08-20', isProjected: true }]);
+});
+
 
 
 
