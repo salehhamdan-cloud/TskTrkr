@@ -5,6 +5,7 @@ import {
   BarChart3,
   CheckSquare,
   Clock,
+  FileDown,
   FolderKanban,
   Layers,
   ListChecks,
@@ -49,6 +50,7 @@ interface DashboardViewProps {
   onSelectNode: (node: SelectedSidebarNode) => void;
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
+  onOpenPdfExport?: (preset?: 'all' | 'completed' | 'active') => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -60,6 +62,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectNode,
   onTogglePinProject,
   onTogglePinTask,
+  onOpenPdfExport,
 }) => {
   const [projectSort, setProjectSort] = useState<'progress' | 'taskCount' | 'name'>('progress');
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('all');
@@ -133,15 +136,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {t.dashboardSubtitle}
           </p>
         </div>
-        <button
-          type="button"
-          data-testid="dashboard-open-calendar-btn"
-          onClick={() => onSelectNode({ type: 'calendar' })}
-          className="h-9 px-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/70 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <Clock className="w-3.5 h-3.5" />
-          <span>{t.calendarNav}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenPdfExport && (
+            <button
+              type="button"
+              data-testid="dashboard-export-pdf-btn"
+              onClick={() => onOpenPdfExport('all')}
+              className="h-9 px-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <FileDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>{t.exportPdfButton}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="dashboard-open-calendar-btn"
+            onClick={() => onSelectNode({ type: 'calendar' })}
+            className="h-9 px-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/70 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>{t.calendarNav}</span>
+          </button>
+        </div>
       </div>
 
       {/* Top KPI Summary Cards — 2 cols on mobile & tablet, 4 cols on desktop */}

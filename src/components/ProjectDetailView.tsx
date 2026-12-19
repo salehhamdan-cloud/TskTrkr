@@ -113,6 +113,7 @@ interface ProjectDetailViewProps {
       >
     >
   ) => void;
+  onOpenPdfExport?: (preset?: 'all' | 'completed' | 'active') => void;
   onDeleteTask: (taskId: string) => void;
 }
 
@@ -138,6 +139,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onBatchUpdateTasks,
   onBatchDeleteTasks,
   onUpdateTaskMeta,
+  onOpenPdfExport,
   onDeleteTask,
 }) => {
   const projectDisplayName = resolveLocalizedText(
@@ -485,7 +487,12 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => exportProjectToPdf(project, tasks, lang, t)}
+                data-testid="project-export-pdf-btn"
+                onClick={() =>
+                  onOpenPdfExport
+                    ? onOpenPdfExport('all')
+                    : exportProjectToPdf(project, tasks, lang, t)
+                }
                 aria-label={t.exportPdfButton}
                 title={t.exportPdfButton}
                 className="h-9 w-9 sm:w-auto sm:px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
@@ -1553,26 +1560,46 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   data-testid="project-completed-tasks-group"
                   className="pt-2 space-y-2.5"
                 >
-                  <button
-                    type="button"
-                    data-testid="project-completed-tasks-toggle"
-                    onClick={() => setIsCompletedGroupExpanded((prev) => !prev)}
-                    aria-expanded={isCompletedGroupExpanded}
-                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      {isCompletedGroupExpanded ? (
-                        <ChevronDown className="w-4 h-4 text-slate-500" />
-                      ) : (
-                        <ChevronRight className="w-4 h-4 text-slate-500 rtl:rotate-180" />
-                      )}
-                      <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span>{t.completedTasksGroupTitle}</span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 font-mono text-[11px] font-semibold tabular-nums">
-                      {completedTasksList.length}
-                    </span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="project-completed-tasks-toggle"
+                      onClick={() => setIsCompletedGroupExpanded((prev) => !prev)}
+                      aria-expanded={isCompletedGroupExpanded}
+                      className="flex-1 flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        {isCompletedGroupExpanded ? (
+                          <ChevronDown className="w-4 h-4 text-slate-500" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-slate-500 rtl:rotate-180" />
+                        )}
+                        <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>{t.completedTasksGroupTitle}</span>
+                      </span>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {completedTasksList.length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="project-export-completed-pdf-btn"
+                      onClick={() =>
+                        onOpenPdfExport
+                          ? onOpenPdfExport('completed')
+                          : exportProjectToPdf(project, tasks, lang, t, {
+                              includeActiveTasks: false,
+                              includeCompletedTasks: true,
+                              includeRenewalHistory: true,
+                            })
+                      }
+                      title={t.pdfExportCompletedButton}
+                      className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="hidden sm:inline">{t.pdfExportCompletedButton}</span>
+                    </button>
+                  </div>
                   {isCompletedGroupExpanded && (
                     <div
                       data-testid="project-completed-tasks-list"

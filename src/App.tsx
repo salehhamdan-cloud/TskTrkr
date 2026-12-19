@@ -132,6 +132,8 @@ import { TrashView } from './components/TrashView';
 import { NotificationCenter } from './components/NotificationCenter';
 import { MoveItemModal, MoveModalTarget } from './components/MoveItemModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { FilesLibraryView } from './components/FilesLibraryView';
+import { PdfExportModal, PdfExportTarget } from './components/PdfExportModal';
 
 export default function App() {
   const [lang, setLangState] = useState<LanguageCode>(() => loadSavedLanguage());
@@ -181,6 +183,11 @@ export default function App() {
 
   // Move Task / Group modal state
   const [moveModalTarget, setMoveModalTarget] = useState<MoveModalTarget>(null);
+
+  // Customizable PDF Export modal state
+  const [pdfExportTarget, setPdfExportTarget] = useState<PdfExportTarget | null>(
+    null
+  );
 
   // Live toast notification banner state
   const [liveToast, setLiveToast] = useState<{
@@ -2213,6 +2220,16 @@ export default function App() {
             />
           )}
 
+          {selectedNode.type === 'files' && (
+            <FilesLibraryView
+              tasks={workspace.tasks}
+              projects={workspace.projects}
+              lang={lang}
+              t={t}
+              onSelectNode={setSelectedNode}
+            />
+          )}
+
           {selectedNode.type === 'dashboard' && (
             <DashboardView
               projects={workspace.projects}
@@ -2223,6 +2240,15 @@ export default function App() {
               onSelectNode={setSelectedNode}
               onTogglePinProject={handleTogglePinProject}
               onTogglePinTask={handleTogglePinTask}
+              onOpenPdfExport={(preset) =>
+                setPdfExportTarget({
+                  mode: 'workspace',
+                  folders: workspace.folders,
+                  projects: workspace.projects,
+                  tasks: workspace.tasks,
+                  initialPreset: preset,
+                })
+              }
             />
           )}
 
@@ -2248,6 +2274,23 @@ export default function App() {
               }
               onDeleteProject={handleDeleteProject}
               onTogglePinProject={handleTogglePinProject}
+              onOpenPdfExport={(preset) => {
+                const folderProjects = workspace.projects.filter(
+                  (p) => p.folderId === activeFolder.id
+                );
+                const folderTasks = workspace.tasks.filter(
+                  (tsk) =>
+                    tsk.folderId === activeFolder.id ||
+                    folderProjects.some((p) => p.id === tsk.projectId)
+                );
+                setPdfExportTarget({
+                  mode: 'folder',
+                  folder: activeFolder,
+                  projects: folderProjects,
+                  tasks: folderTasks,
+                  initialPreset: preset,
+                });
+              }}
             />
           )}
 
@@ -2289,6 +2332,16 @@ export default function App() {
               onToggleTaskDone={handleToggleTaskDone}
               onBatchUpdateTasks={handleBatchUpdateTasks}
               onBatchDeleteTasks={handleBatchDeleteTasks}
+              onOpenPdfExport={(preset) =>
+                setPdfExportTarget({
+                  mode: 'project',
+                  project: activeProject,
+                  tasks: workspace.tasks.filter(
+                    (tsk) => tsk.projectId === activeProject.id
+                  ),
+                  initialPreset: preset,
+                })
+              }
             />
           )}
 
@@ -2337,6 +2390,13 @@ export default function App() {
               onAnnotatePhoto={handleAnnotatePhoto}
               onUpdateTaskMeta={handleUpdateTaskMeta}
               onToggleTaskDone={handleToggleTaskDone}
+              onOpenPdfExport={(preset) =>
+                setPdfExportTarget({
+                  mode: 'task',
+                  task: activeTask,
+                  initialPreset: preset,
+                })
+              }
               onMoveTask={(taskId) =>
                 setMoveModalTarget({ type: 'task', taskId })
               }
@@ -2514,6 +2574,14 @@ export default function App() {
         onClose={() => setMoveModalTarget(null)}
         onConfirmMoveTask={handleConfirmMoveTask}
         onConfirmMoveProject={handleConfirmMoveProject}
+      />
+
+      {/* Customizable PDF Export Modal */}
+      <PdfExportModal
+        target={pdfExportTarget}
+        lang={lang}
+        t={t}
+        onClose={() => setPdfExportTarget(null)}
       />
 
       {/* Global Confirm Delete Modal for all app items */}

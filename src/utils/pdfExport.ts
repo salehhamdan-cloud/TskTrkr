@@ -2,6 +2,7 @@ import {
   FolderItem,
   LanguageCode,
   PdfBrandingProfile,
+  PdfExportOptions,
   ProjectGroupItem,
   TaskAttachment,
   TaskItem,
@@ -15,6 +16,8 @@ import {
 import {
   buildTasksCsvReport,
   calculateTaskProgress,
+  DEFAULT_PDF_EXPORT_OPTIONS,
+  filterTasksForPdfExport,
   formatDateTimeStamp,
   formatFileSize,
 } from './taskLogic';
@@ -599,158 +602,311 @@ async function renderReportToPdf(
   triggerPdfDownload(pdfBytes, filename);
 }
 
-/**
- * Exports a single Task (including progress bar, nested to-do checklist,
- * timestamped updates, photo thumbnails, and file attachments) as a downloadable PDF file.
- */
-export async function exportTaskToPdf(
+function appendRenewalHistoryLines(
+  lines: ReportLine[],
   task: TaskItem,
   lang: LanguageCode,
-  t: TranslationDictionary
-): Promise<void> {
-  const title = resolveLocalizedText(task.title, task.localizedTitle, lang);
-  const desc = resolveLocalizedText(task.description, task.localizedDescription, lang);
-  const prog = calculateTaskProgress(task);
-  const doneTodos = task.todos.filter((td) => td.completed).length;
+  t: TranslationDictionary,
+  opts: PdfExportOptions,
+  baseIndent = 0
+): void {
+  if (!opts.includeRenewalHistory) return;
+  const rawHistory = task.renewalHistory || [];
+  const selectedIds = Array.isArray(opts.selectedRenewalIds)
+    ? new Set(opts.selectedRenewalIds)
+    : null;
+  const entries = selectedIds
+    ? rawHistory.filter((entry) => selectedIds.has(entry.id))
+    : rawHistory;
 
-  const lines: ReportLine[] = [
-    {
+  if (entries.length === 0) return;
+
+  lines.push({
+    text: `${t.renewalHistoryTitle} (${entries.length})`,
+    size: baseIndent === 0 ? 22 : 18,
+    weight: 'bold',
+    color: '#6D28D9',
+    dividerBefore: baseIndent === 0,
+    indent: baseIndent,
+  });
+
+  for (const entry of entries) {
+    const folderNameById = new Map(
+      (entry.attachmentFolders || []).map((f) => [f.id, f.name])
+    );
+    lines.push({
+      text: `${t.renewalCycleLabel} #${entry.cycleNumber}   ·   ${t.dueDateLabel}: ${entry.dueDate}   ·   ${t.renewalCompletedOnLabel}: ${formatDateTimeStamp(entry.completedAt)}`,
+      size: baseIndent === 0 ? 18 : 16,
+      weight: 'bold',
+      color: '#4C1D95',
+      indent: baseIndent + 1,
+    });
+
+    if (opts.includeDescription && entry.description) {
+      lines.push({
+        text: entry.description,
+        size: 16,
+        weight: 'normal',
+        color: '#475569',
+        indent: baseIndent + 1,
+      });
+    }
+
+    if (opts.includeTodos && entry.todos.length > 0) {
+      for (const todo of entry.todos) {
+        const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+        lines.push({
+          text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
+          size: 16,
+          weight: 'normal',
+          color: todo.completed ? '#059669' : '#334155',
+          indent: baseIndent + 2,
+        });
+        for (const sub of todo.subTodos || []) {
+          const subTitle = resolveLocalizedText(sub.title, sub.localizedTitle, lang);
+          lines.push({
+            text: `    ${sub.completed ? '[✓]' : '[ ]'}  ${subTitle}`,
+            size: 15,
+            weight: 'normal',
+            color: sub.completed ? '#059669' : '#475569',
+            indent: baseIndent + 2,
+          });
+        }
+        if (opts.includePhotos && todo.photos && todo.photos.length > 0) {
+          lines.push(...buildPhotoThumbnailLines(todo.photos, lang));
+        }
+      }
+    }
+
+    if (opts.includeUpdates && entry.updates.length > 0) {
+      for (const upd of entry.updates) {
+        const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
+        lines.push({
+          text: `[${formatDateTimeStamp(upd.timestamp)}] ${upd.author}: ${updText}`,
+          size: 15,
+          weight: 'normal',
+          color: '#334155',
+          indent: baseIndent + 2,
+        });
+        if (opts.includePhotos && upd.photos && upd.photos.length > 0) {
+          lines.push(...buildPhotoThumbnailLines(upd.photos, lang));
+        }
+      }
+    }
+
+    if (opts.includePhotos) {
+      const archivedPhotos = (entry.attachments || []).filter((a) => a.type === 'photo');
+      if (archivedPhotos.length > 0) {
+        lines.push(...buildPhotoThumbnailLines(archivedPhotos, lang));
+      }
+    }
+
+    if (opts.includeFilesList) {
+      const archivedFiles = (entry.attachments || []).filter((a) => a.type !== 'photo');
+      for (const att of archivedFiles) {
+        const fldLabel = att.folderId ? folderNameById.get(att.folderId) : undefined;
+        const cap = resolveLocalizedText(att.caption || '', att.localizedCaption, lang);
+        lines.push({
+          text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${fldLabel ? ` [${fldLabel}]` : ''}${cap ? ` — ${cap}` : ''}`,
+          size: 15,
+          weight: 'normal',
+          color: '#475569',
+          indent: baseIndent + 2,
+        });
+      }
+    }
+  }
+}
+
+/**
+ * Pure report-line builder for a single task, honoring PdfExportOptions.
+ */
+export function buildTaskPdfReportLines(
+  task: TaskItem,
+  lang: LanguageCode,
+  t: TranslationDictionary,
+  options?: Partial<PdfExportOptions>
+): ReportLine[] {
+  const opts: PdfExportOptions = { ...DEFAULT_PDF_EXPORT_OPTIONS, ...options };
+  const desc = resolveLocalizedText(task.description, task.localizedDescription, lang);
+  const doneTodos = task.todos.filter((td) => td.completed).length;
+  const folderNameById = new Map(
+    (task.attachmentFolders || []).map((f) => [f.id, f.name])
+  );
+
+  const lines: ReportLine[] = [];
+
+  if (opts.includeDescription) {
+    lines.push({
       text: `${t.statusLabel}: ${getStatusLabel(task.status, t)}   ·   ${t.priorityLabel}: ${getPriorityLabel(task.priority, t)}   ·   ${t.dueDateLabel}: ${task.dueDate}`,
       size: 18,
       weight: 'bold',
       color: '#334155',
-    },
-  ];
-
-  if (desc) {
-    lines.push({
-      text: desc,
-      size: 18,
-      weight: 'normal',
-      color: '#475569',
     });
+
+    if (desc) {
+      lines.push({
+        text: desc,
+        size: 18,
+        weight: 'normal',
+        color: '#475569',
+      });
+    }
   }
 
   // To-Do Checklist Section
-  lines.push({
-    text: `${t.todoChecklistTitle} (${doneTodos}/${task.todos.length})`,
-    size: 22,
-    weight: 'bold',
-    color: '#0F172A',
-    dividerBefore: true,
-  });
-
-  if (task.todos.length === 0) {
+  if (opts.includeTodos) {
     lines.push({
-      text: t.noTodosYet,
-      size: 17,
-      weight: 'normal',
-      color: '#64748B',
-      indent: 1,
+      text: `${t.todoChecklistTitle} (${doneTodos}/${task.todos.length})`,
+      size: 22,
+      weight: 'bold',
+      color: '#0F172A',
+      dividerBefore: lines.length > 0,
     });
-  } else {
-    for (const todo of task.todos) {
-      const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+
+    if (task.todos.length === 0) {
       lines.push({
-        text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
-        size: 18,
+        text: t.noTodosYet,
+        size: 17,
         weight: 'normal',
-        color: todo.completed ? '#059669' : '#1E293B',
+        color: '#64748B',
         indent: 1,
       });
-      if (todo.subTodos && todo.subTodos.length > 0) {
-        for (const sub of todo.subTodos) {
-          const subTitle = resolveLocalizedText(sub.title, sub.localizedTitle, lang);
-          lines.push({
-            text: `    ${sub.completed ? '[✓]' : '[ ]'}  ${subTitle}`,
-            size: 16,
-            weight: 'normal',
-            color: sub.completed ? '#059669' : '#475569',
-            indent: 2,
-          });
+    } else {
+      for (const todo of task.todos) {
+        const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+        lines.push({
+          text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
+          size: 18,
+          weight: 'normal',
+          color: todo.completed ? '#059669' : '#1E293B',
+          indent: 1,
+        });
+        if (todo.subTodos && todo.subTodos.length > 0) {
+          for (const sub of todo.subTodos) {
+            const subTitle = resolveLocalizedText(sub.title, sub.localizedTitle, lang);
+            lines.push({
+              text: `    ${sub.completed ? '[✓]' : '[ ]'}  ${subTitle}`,
+              size: 16,
+              weight: 'normal',
+              color: sub.completed ? '#059669' : '#475569',
+              indent: 2,
+            });
+          }
         }
-      }
-      if (todo.photos && todo.photos.length > 0) {
-        lines.push(...buildPhotoThumbnailLines(todo.photos, lang));
+        if (opts.includePhotos && todo.photos && todo.photos.length > 0) {
+          lines.push(...buildPhotoThumbnailLines(todo.photos, lang));
+        }
       }
     }
   }
 
   // Updates Section
-  lines.push({
-    text: `${t.updatesSectionTitle} (${task.updates.length})`,
-    size: 22,
-    weight: 'bold',
-    color: '#0F172A',
-    dividerBefore: true,
-  });
-
-  if (task.updates.length === 0) {
+  if (opts.includeUpdates) {
     lines.push({
-      text: t.noUpdatesYet,
-      size: 17,
-      weight: 'normal',
-      color: '#64748B',
-      indent: 1,
+      text: `${t.updatesSectionTitle} (${task.updates.length})`,
+      size: 22,
+      weight: 'bold',
+      color: '#0F172A',
+      dividerBefore: lines.length > 0,
     });
-  } else {
-    for (const upd of task.updates) {
-      const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
+
+    if (task.updates.length === 0) {
       lines.push({
-        text: `${formatDateTimeStamp(upd.timestamp)} · ${upd.author}`,
-        size: 16,
-        weight: 'bold',
-        color: '#2563EB',
-        indent: 1,
-      });
-      lines.push({
-        text: updText,
+        text: t.noUpdatesYet,
         size: 17,
         weight: 'normal',
-        color: '#334155',
+        color: '#64748B',
         indent: 1,
       });
-      if (upd.photos && upd.photos.length > 0) {
-        lines.push(...buildPhotoThumbnailLines(upd.photos, lang));
+    } else {
+      for (const upd of task.updates) {
+        const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
+        lines.push({
+          text: `${formatDateTimeStamp(upd.timestamp)} · ${upd.author}`,
+          size: 16,
+          weight: 'bold',
+          color: '#2563EB',
+          indent: 1,
+        });
+        lines.push({
+          text: updText,
+          size: 17,
+          weight: 'normal',
+          color: '#334155',
+          indent: 1,
+        });
+        if (opts.includePhotos && upd.photos && upd.photos.length > 0) {
+          lines.push(...buildPhotoThumbnailLines(upd.photos, lang));
+        }
       }
     }
   }
 
   // Attachments Section (Visual Photo Thumbnails + Document Files)
-  lines.push({
-    text: `${t.attachmentsSectionTitle} (${task.attachments.length})`,
-    size: 22,
-    weight: 'bold',
-    color: '#0F172A',
-    dividerBefore: true,
-  });
+  if (opts.includePhotos || opts.includeFilesList) {
+    const relevantAttachments = task.attachments.filter((att) =>
+      att.type === 'photo' ? opts.includePhotos : opts.includeFilesList
+    );
 
-  if (task.attachments.length === 0) {
     lines.push({
-      text: t.noAttachmentsYet,
-      size: 17,
-      weight: 'normal',
-      color: '#64748B',
-      indent: 1,
+      text: `${t.attachmentsSectionTitle} (${relevantAttachments.length})`,
+      size: 22,
+      weight: 'bold',
+      color: '#0F172A',
+      dividerBefore: lines.length > 0,
     });
-  } else {
-    // 1. Add embedded Photo Thumbnail cards
-    const photoThumbLines = buildPhotoThumbnailLines(task.attachments, lang);
-    lines.push(...photoThumbLines);
 
-    // 2. Add non-photo File attachments
-    const nonPhotoFiles = task.attachments.filter((att) => att.type !== 'photo');
-    for (const att of nonPhotoFiles) {
-      const cap = resolveLocalizedText(att.caption || '', att.localizedCaption, lang);
+    if (relevantAttachments.length === 0) {
       lines.push({
-        text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${cap ? ` — ${cap}` : ''}`,
+        text: t.noAttachmentsYet,
         size: 17,
         weight: 'normal',
-        color: '#334155',
+        color: '#64748B',
         indent: 1,
       });
+    } else {
+      if (opts.includePhotos) {
+        const photoThumbLines = buildPhotoThumbnailLines(task.attachments, lang);
+        lines.push(...photoThumbLines);
+      }
+
+      if (opts.includeFilesList) {
+        const nonPhotoFiles = task.attachments.filter((att) => att.type !== 'photo');
+        for (const att of nonPhotoFiles) {
+          const cap = resolveLocalizedText(att.caption || '', att.localizedCaption, lang);
+          const fldLabel = att.folderId ? folderNameById.get(att.folderId) : undefined;
+          lines.push({
+            text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${fldLabel ? ` [${fldLabel}]` : ''}${cap ? ` — ${cap}` : ''}`,
+            size: 17,
+            weight: 'normal',
+            color: '#334155',
+            indent: 1,
+          });
+        }
+      }
     }
   }
+
+  // Archived Renewal History Section
+  appendRenewalHistoryLines(lines, task, lang, t, opts, 0);
+
+  return lines;
+}
+
+/**
+ * Exports a single Task (honoring user-selected PdfExportOptions, including
+ * optional archived renewal cycles) as a downloadable PDF file.
+ */
+export async function exportTaskToPdf(
+  task: TaskItem,
+  lang: LanguageCode,
+  t: TranslationDictionary,
+  options?: Partial<PdfExportOptions>
+): Promise<void> {
+  const title = resolveLocalizedText(task.title, task.localizedTitle, lang);
+  const prog = calculateTaskProgress(task);
+  const lines = buildTaskPdfReportLines(task, lang, t, options);
 
   await renderReportToPdf(
     title,
@@ -764,15 +920,18 @@ export async function exportTaskToPdf(
 }
 
 /**
- * Exports a Project / Group and all of its tasks, progress bars, checklists,
- * and embedded task photo thumbnails as a downloadable PDF file.
+ * Exports a Project / Group and its selected tasks (active, completed, and/or
+ * archived renewal cycles) as a downloadable PDF file.
  */
 export async function exportProjectToPdf(
   project: ProjectGroupItem,
   tasks: TaskItem[],
   lang: LanguageCode,
-  t: TranslationDictionary
+  t: TranslationDictionary,
+  options?: Partial<PdfExportOptions>
 ): Promise<void> {
+  const opts: PdfExportOptions = { ...DEFAULT_PDF_EXPORT_OPTIONS, ...options };
+  const filteredTasks = filterTasksForPdfExport(tasks, opts);
   const projTitle = resolveLocalizedText(project.name, project.localizedName, lang);
   const projDesc = resolveLocalizedText(
     project.description,
@@ -780,15 +939,15 @@ export async function exportProjectToPdf(
     lang
   );
   const avgProgress =
-    tasks.length > 0
+    filteredTasks.length > 0
       ? Math.round(
-          tasks.reduce((acc, tsk) => acc + calculateTaskProgress(tsk), 0) /
-            tasks.length
+          filteredTasks.reduce((acc, tsk) => acc + calculateTaskProgress(tsk), 0) /
+            filteredTasks.length
         )
       : 0;
 
   const lines: ReportLine[] = [];
-  if (projDesc) {
+  if (opts.includeDescription && projDesc) {
     lines.push({
       text: projDesc,
       size: 19,
@@ -798,17 +957,25 @@ export async function exportProjectToPdf(
   }
 
   lines.push({
-    text: `${t.tasksInProject} (${tasks.length})`,
+    text: `${t.tasksInProject} (${filteredTasks.length})`,
     size: 24,
     weight: 'bold',
     color: '#0F172A',
     dividerBefore: true,
   });
 
-  for (const task of tasks) {
+  for (const task of filteredTasks) {
     const taskTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
+    const taskDesc = resolveLocalizedText(
+      task.description,
+      task.localizedDescription,
+      lang
+    );
     const prog = calculateTaskProgress(task);
     const doneTodos = task.todos.filter((td) => td.completed).length;
+    const folderNameById = new Map(
+      (task.attachmentFolders || []).map((f) => [f.id, f.name])
+    );
 
     lines.push({
       text: `${taskTitle} — ${prog}% (${doneTodos}/${task.todos.length} ${t.itemsCount})`,
@@ -819,50 +986,81 @@ export async function exportProjectToPdf(
       dividerBefore: true,
     });
 
-    lines.push({
-      text: `${getStatusLabel(task.status, t)} · ${getPriorityLabel(task.priority, t)} · ${t.dueDateLabel}: ${task.dueDate}`,
-      size: 16,
-      weight: 'normal',
-      color: '#64748B',
-      indent: 1,
-    });
-
-    for (const todo of task.todos) {
-      const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+    if (opts.includeDescription) {
       lines.push({
-        text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
-        size: 17,
-        weight: 'normal',
-        color: todo.completed ? '#059669' : '#334155',
-        indent: 1,
-      });
-    }
-
-    // Collect all photos across To-Do items, Updates, and Attachments for this task
-    const allTaskPhotos: TaskAttachment[] = [
-      ...task.todos.flatMap((td) => td.photos || []),
-      ...task.updates.flatMap((u) => u.photos || []),
-      ...task.attachments.filter((a) => a.type === 'photo'),
-    ];
-    const photoThumbLines = buildPhotoThumbnailLines(allTaskPhotos, lang);
-    lines.push(...photoThumbLines);
-
-    const nonPhotoFiles = task.attachments.filter((att) => att.type !== 'photo');
-    for (const att of nonPhotoFiles) {
-      const cap = resolveLocalizedText(att.caption || '', att.localizedCaption, lang);
-      lines.push({
-        text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${cap ? ` — ${cap}` : ''}`,
+        text: `${getStatusLabel(task.status, t)} · ${getPriorityLabel(task.priority, t)} · ${t.dueDateLabel}: ${task.dueDate}`,
         size: 16,
         weight: 'normal',
-        color: '#475569',
+        color: '#64748B',
         indent: 1,
       });
+      if (taskDesc) {
+        lines.push({
+          text: taskDesc,
+          size: 16,
+          weight: 'normal',
+          color: '#475569',
+          indent: 1,
+        });
+      }
     }
+
+    if (opts.includeTodos) {
+      for (const todo of task.todos) {
+        const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+        lines.push({
+          text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
+          size: 17,
+          weight: 'normal',
+          color: todo.completed ? '#059669' : '#334155',
+          indent: 1,
+        });
+      }
+    }
+
+    if (opts.includeUpdates) {
+      for (const upd of task.updates) {
+        const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
+        lines.push({
+          text: `[${formatDateTimeStamp(upd.timestamp)}] ${upd.author}: ${updText}`,
+          size: 15,
+          weight: 'normal',
+          color: '#475569',
+          indent: 1,
+        });
+      }
+    }
+
+    if (opts.includePhotos) {
+      const allTaskPhotos: TaskAttachment[] = [
+        ...task.todos.flatMap((td) => td.photos || []),
+        ...task.updates.flatMap((u) => u.photos || []),
+        ...task.attachments.filter((a) => a.type === 'photo'),
+      ];
+      lines.push(...buildPhotoThumbnailLines(allTaskPhotos, lang));
+    }
+
+    if (opts.includeFilesList) {
+      const nonPhotoFiles = task.attachments.filter((att) => att.type !== 'photo');
+      for (const att of nonPhotoFiles) {
+        const cap = resolveLocalizedText(att.caption || '', att.localizedCaption, lang);
+        const fldLabel = att.folderId ? folderNameById.get(att.folderId) : undefined;
+        lines.push({
+          text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${fldLabel ? ` [${fldLabel}]` : ''}${cap ? ` — ${cap}` : ''}`,
+          size: 16,
+          weight: 'normal',
+          color: '#475569',
+          indent: 1,
+        });
+      }
+    }
+
+    appendRenewalHistoryLines(lines, task, lang, t, opts, 1);
   }
 
   await renderReportToPdf(
     projTitle,
-    `${t.appName} · ${t.projectTypeLabel} (${tasks.length} tasks)`,
+    `${t.appName} · ${t.projectTypeLabel} (${filteredTasks.length} ${t.taskTypeLabel})`,
     avgProgress,
     lines,
     lang,
@@ -872,26 +1070,32 @@ export async function exportProjectToPdf(
 }
 
 /**
- * Exports a full Folder (with all its Project Groups, Tasks, Progress Bars, To-Dos, Updates, and Photo Thumbnails)
- * into a single combined PDF report.
+ * Exports a full Folder (with selected Project Groups, Tasks, Progress Bars,
+ * To-Dos, Updates, Photos, Files, and optional Archived Renewal History).
  */
 export async function exportFolderToPdf(
   folder: FolderItem,
   projects: ProjectGroupItem[],
   tasks: TaskItem[],
   lang: LanguageCode,
-  t: TranslationDictionary
+  t: TranslationDictionary,
+  options?: Partial<PdfExportOptions>
 ): Promise<void> {
+  const opts: PdfExportOptions = { ...DEFAULT_PDF_EXPORT_OPTIONS, ...options };
+  const filteredTasks = filterTasksForPdfExport(tasks, opts);
   const folderTitle = resolveLocalizedText(folder.name, folder.localizedName, lang);
   const avgProgress =
-    tasks.length > 0
-      ? Math.round(tasks.reduce((sum, tsk) => sum + calculateTaskProgress(tsk), 0) / tasks.length)
+    filteredTasks.length > 0
+      ? Math.round(
+          filteredTasks.reduce((sum, tsk) => sum + calculateTaskProgress(tsk), 0) /
+            filteredTasks.length
+        )
       : 0;
 
   const lines: ReportLine[] = [];
 
   lines.push({
-    text: `${t.projectsInFolder} (${projects.length}) · ${tasks.length} ${t.taskTypeLabel}`,
+    text: `${t.projectsInFolder} (${projects.length}) · ${filteredTasks.length} ${t.taskTypeLabel}`,
     size: 22,
     weight: 'bold',
     color: '#0F172A',
@@ -900,17 +1104,16 @@ export async function exportFolderToPdf(
 
   for (const proj of projects) {
     const projTitle = resolveLocalizedText(proj.name, proj.localizedName, lang);
-    const projTasks = tasks.filter((tsk) => tsk.projectId === proj.id);
-    const projAvg =
-      projTasks.length > 0
-        ? Math.round(
-            projTasks.reduce((sum, tsk) => sum + calculateTaskProgress(tsk), 0) /
-              projTasks.length
-          )
-        : 0;
+    const projTasks = filteredTasks.filter((tsk) => tsk.projectId === proj.id);
+    if (projTasks.length === 0) continue;
+
+    const projAvg = Math.round(
+      projTasks.reduce((sum, tsk) => sum + calculateTaskProgress(tsk), 0) /
+        projTasks.length
+    );
 
     lines.push({
-      text: `${projTitle} — ${projAvg}% (${projTasks.length} tasks)`,
+      text: `${projTitle} — ${projAvg}% (${projTasks.length})`,
       size: 21,
       weight: 'bold',
       color: '#1E293B',
@@ -920,8 +1123,16 @@ export async function exportFolderToPdf(
 
     for (const task of projTasks) {
       const taskTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
+      const taskDesc = resolveLocalizedText(
+        task.description,
+        task.localizedDescription,
+        lang
+      );
       const prog = calculateTaskProgress(task);
       const doneTodos = task.todos.filter((td) => td.completed).length;
+      const folderNameById = new Map(
+        (task.attachmentFolders || []).map((f) => [f.id, f.name])
+      );
 
       lines.push({
         text: `• ${taskTitle} — ${prog}% (${doneTodos}/${task.todos.length} ${t.itemsCount})`,
@@ -931,53 +1142,233 @@ export async function exportFolderToPdf(
         indent: 1,
       });
 
-      lines.push({
-        text: `${getStatusLabel(task.status, t)} · ${getPriorityLabel(task.priority, t)} · ${t.dueDateLabel}: ${task.dueDate}`,
-        size: 15,
-        weight: 'normal',
-        color: '#64748B',
-        indent: 1,
-      });
-
-      for (const todo of task.todos) {
-        const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+      if (opts.includeDescription) {
         lines.push({
-          text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
+          text: `${getStatusLabel(task.status, t)} · ${getPriorityLabel(task.priority, t)} · ${t.dueDateLabel}: ${task.dueDate}`,
           size: 15,
           weight: 'normal',
-          color: todo.completed ? '#059669' : '#334155',
-          indent: 2,
+          color: '#64748B',
+          indent: 1,
         });
+        if (taskDesc) {
+          lines.push({
+            text: taskDesc,
+            size: 15,
+            weight: 'normal',
+            color: '#475569',
+            indent: 1,
+          });
+        }
       }
 
-      for (const upd of task.updates.slice(0, 3)) {
-        const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
-        lines.push({
-          text: `[${formatDateTimeStamp(upd.timestamp)}] ${updText}`,
-          size: 14,
-          weight: 'normal',
-          color: '#475569',
-          indent: 2,
-        });
+      if (opts.includeTodos) {
+        for (const todo of task.todos) {
+          const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+          lines.push({
+            text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
+            size: 15,
+            weight: 'normal',
+            color: todo.completed ? '#059669' : '#334155',
+            indent: 2,
+          });
+        }
       }
 
-      const allTaskPhotos: TaskAttachment[] = [
-        ...task.todos.flatMap((td) => td.photos || []),
-        ...task.updates.flatMap((u) => u.photos || []),
-        ...task.attachments.filter((a) => a.type === 'photo'),
-      ];
-      const photoThumbLines = buildPhotoThumbnailLines(allTaskPhotos, lang);
-      lines.push(...photoThumbLines);
+      if (opts.includeUpdates) {
+        for (const upd of task.updates) {
+          const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
+          lines.push({
+            text: `[${formatDateTimeStamp(upd.timestamp)}] ${updText}`,
+            size: 14,
+            weight: 'normal',
+            color: '#475569',
+            indent: 2,
+          });
+        }
+      }
+
+      if (opts.includePhotos) {
+        const allTaskPhotos: TaskAttachment[] = [
+          ...task.todos.flatMap((td) => td.photos || []),
+          ...task.updates.flatMap((u) => u.photos || []),
+          ...task.attachments.filter((a) => a.type === 'photo'),
+        ];
+        lines.push(...buildPhotoThumbnailLines(allTaskPhotos, lang));
+      }
+
+      if (opts.includeFilesList) {
+        const nonPhotoFiles = task.attachments.filter((att) => att.type !== 'photo');
+        for (const att of nonPhotoFiles) {
+          const fldLabel = att.folderId ? folderNameById.get(att.folderId) : undefined;
+          lines.push({
+            text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${fldLabel ? ` [${fldLabel}]` : ''}`,
+            size: 14,
+            weight: 'normal',
+            color: '#475569',
+            indent: 2,
+          });
+        }
+      }
+
+      appendRenewalHistoryLines(lines, task, lang, t, opts, 1);
     }
   }
 
   await renderReportToPdf(
     folderTitle,
-    `${t.appName} · ${t.folderTypeLabel} (${projects.length} groups · ${tasks.length} tasks)`,
+    `${t.appName} · ${t.folderTypeLabel} (${projects.length} · ${filteredTasks.length} ${t.taskTypeLabel})`,
     avgProgress,
     lines,
     lang,
     `folder_${folder.id}_report.pdf`,
+    t.pdfPreparedByLabel
+  );
+}
+
+/**
+ * Exports a Workspace-wide PDF report (supporting Active, Completed/Archive only,
+ * or specific selected tasks across all folders & groups).
+ */
+export async function exportWorkspaceToPdf(
+  folders: FolderItem[],
+  projects: ProjectGroupItem[],
+  tasks: TaskItem[],
+  lang: LanguageCode,
+  t: TranslationDictionary,
+  options?: Partial<PdfExportOptions>
+): Promise<void> {
+  const opts: PdfExportOptions = { ...DEFAULT_PDF_EXPORT_OPTIONS, ...options };
+  const filteredTasks = filterTasksForPdfExport(tasks, opts);
+  const avgProgress =
+    filteredTasks.length > 0
+      ? Math.round(
+          filteredTasks.reduce((sum, tsk) => sum + calculateTaskProgress(tsk), 0) /
+            filteredTasks.length
+        )
+      : 0;
+
+  const projectNameById = new Map(
+    projects.map((p) => [p.id, resolveLocalizedText(p.name, p.localizedName, lang)])
+  );
+  const folderNameById = new Map(
+    folders.map((f) => [f.id, resolveLocalizedText(f.name, f.localizedName, lang)])
+  );
+
+  const lines: ReportLine[] = [];
+  const reportTitle =
+    !opts.includeActiveTasks && opts.includeCompletedTasks
+      ? `${t.appName} — ${t.completedTasksGroupTitle}`
+      : `${t.appName} — ${t.dashboardTitle}`;
+
+  for (const task of filteredTasks) {
+    const taskTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
+    const taskDesc = resolveLocalizedText(
+      task.description,
+      task.localizedDescription,
+      lang
+    );
+    const prog = calculateTaskProgress(task);
+    const doneTodos = task.todos.filter((td) => td.completed).length;
+    const projLabel =
+      (task.projectId && projectNameById.get(task.projectId)) || task.project || '';
+    const listLabel = task.folderId ? folderNameById.get(task.folderId) : '';
+    const taskFolderMap = new Map(
+      (task.attachmentFolders || []).map((f) => [f.id, f.name])
+    );
+
+    lines.push({
+      text: `${taskTitle} — ${prog}% (${doneTodos}/${task.todos.length} ${t.itemsCount})`,
+      size: 20,
+      weight: 'bold',
+      color: '#0F172A',
+      progressBar: prog,
+      dividerBefore: true,
+    });
+
+    if (opts.includeDescription) {
+      const locationPrefix = [listLabel, projLabel].filter(Boolean).join(' / ');
+      lines.push({
+        text: `${locationPrefix ? `${locationPrefix} · ` : ''}${getStatusLabel(task.status, t)} · ${getPriorityLabel(task.priority, t)} · ${t.dueDateLabel}: ${task.dueDate}`,
+        size: 15,
+        weight: 'normal',
+        color: '#64748B',
+        indent: 1,
+      });
+      if (taskDesc) {
+        lines.push({
+          text: taskDesc,
+          size: 15,
+          weight: 'normal',
+          color: '#475569',
+          indent: 1,
+        });
+      }
+    }
+
+    if (opts.includeTodos) {
+      for (const todo of task.todos) {
+        const todoTitle = resolveLocalizedText(todo.title, todo.localizedTitle, lang);
+        lines.push({
+          text: `${todo.completed ? '[✓]' : '[ ]'}  ${todoTitle}`,
+          size: 16,
+          weight: 'normal',
+          color: todo.completed ? '#059669' : '#334155',
+          indent: 1,
+        });
+      }
+    }
+
+    if (opts.includeUpdates) {
+      for (const upd of task.updates) {
+        const updText = resolveLocalizedText(upd.content, upd.localizedContent, lang);
+        lines.push({
+          text: `[${formatDateTimeStamp(upd.timestamp)}] ${upd.author}: ${updText}`,
+          size: 15,
+          weight: 'normal',
+          color: '#475569',
+          indent: 1,
+        });
+      }
+    }
+
+    if (opts.includePhotos) {
+      const allTaskPhotos: TaskAttachment[] = [
+        ...task.todos.flatMap((td) => td.photos || []),
+        ...task.updates.flatMap((u) => u.photos || []),
+        ...task.attachments.filter((a) => a.type === 'photo'),
+      ];
+      lines.push(...buildPhotoThumbnailLines(allTaskPhotos, lang));
+    }
+
+    if (opts.includeFilesList) {
+      const nonPhotoFiles = task.attachments.filter((att) => att.type !== 'photo');
+      for (const att of nonPhotoFiles) {
+        const fldLabel = att.folderId ? taskFolderMap.get(att.folderId) : undefined;
+        lines.push({
+          text: `• [FILE] ${att.name} (${formatFileSize(att.sizeBytes)})${fldLabel ? ` [${fldLabel}]` : ''}`,
+          size: 15,
+          weight: 'normal',
+          color: '#475569',
+          indent: 1,
+        });
+      }
+    }
+
+    appendRenewalHistoryLines(lines, task, lang, t, opts, 1);
+  }
+
+  const filename =
+    !opts.includeActiveTasks && opts.includeCompletedTasks
+      ? 'completed_archive_report.pdf'
+      : 'workspace_report.pdf';
+
+  await renderReportToPdf(
+    reportTitle,
+    `${t.appName} · ${filteredTasks.length} ${t.taskTypeLabel}`,
+    avgProgress,
+    lines,
+    lang,
+    filename,
     t.pdfPreparedByLabel
   );
 }

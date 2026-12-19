@@ -4,6 +4,7 @@ import {
   LanguageCode,
   NotificationCategory,
   NotificationSection,
+  PdfExportOptions,
   PhotoTargetRef,
   ProjectGroupItem,
   ProjectMetrics,
@@ -12,6 +13,7 @@ import {
   SelectedSidebarNode,
   SubTodoItem,
   TagColor,
+  TaskArchivedFileEntry,
   TaskAttachment,
   TaskAttachmentFolder,
   TaskItem,
@@ -24,7 +26,10 @@ import {
   TaskUpdateLog,
   TodoItem,
   TrashItem,
+  WorkspaceFileCategory,
+  WorkspaceFileEntry,
   WorkspaceState,
+  WorkspaceTaskFolderEntry,
 } from '../types/task';
 import { resolveLocalizedText, TranslationDictionary } from '../i18n/translations';
 
@@ -3329,6 +3334,393 @@ export function duplicateFolder(
     },
     duplicatedFolder,
   };
+}
+
+export const DEFAULT_PDF_EXPORT_OPTIONS: PdfExportOptions = {
+  includeDescription: true,
+  includeTodos: true,
+  includeUpdates: true,
+  includePhotos: true,
+  includeFilesList: true,
+  includeRenewalHistory: true,
+  includeActiveTasks: true,
+  includeCompletedTasks: true,
+};
+
+export function isTaskCompletedForExport(task: TaskItem): boolean {
+  return (
+    task.status === 'completed' ||
+    (!task.simpleCompletion && calculateTaskProgress(task) === 100)
+  );
+}
+
+export function filterTasksForPdfExport(
+  tasks: TaskItem[],
+  options?: Partial<PdfExportOptions>
+): TaskItem[] {
+  const opts: PdfExportOptions = { ...DEFAULT_PDF_EXPORT_OPTIONS, ...options };
+  const selectedIdSet =
+    Array.isArray(opts.selectedTaskIds) ? new Set(opts.selectedTaskIds) : null;
+
+  return tasks.filter((task) => {
+    if (selectedIdSet && !selectedIdSet.has(task.id)) {
+      return false;
+    }
+    const isCompleted = isTaskCompletedForExport(task);
+    const hasRenewalArchive = (task.renewalHistory?.length || 0) > 0;
+    if (isCompleted) {
+      return opts.includeCompletedTasks;
+    }
+    if (opts.includeActiveTasks) {
+      return true;
+    }
+    // When exporting Completed & Archive only (includeActiveTasks: false),
+    // still include active recurring tasks that contain archived renewal cycles
+    // if includeRenewalHistory is enabled.
+    return Boolean(opts.includeCompletedTasks && opts.includeRenewalHistory && hasRenewalArchive);
+  });
+}
+
+export function classifyFileCategory(
+  att: Pick<TaskAttachment, 'type' | 'name' | 'mimeType'>
+): WorkspaceFileCategory {
+  const mime = (att.mimeType || '').toLowerCase();
+  const ext = (att.name.split('.').pop() || '').toLowerCase();
+
+  if (
+    att.type === 'photo' ||
+    mime.startsWith('image/') ||
+    ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'heic'].includes(ext)
+  ) {
+    return 'photo';
+  }
+  if (mime === 'application/pdf' || ext === 'pdf') {
+    return 'pdf';
+  }
+  if (
+    mime.includes('spreadsheet') ||
+    mime.includes('excel') ||
+    mime === 'text/csv' ||
+    ['xls', 'xlsx', 'csv', 'ods'].includes(ext)
+  ) {
+    return 'spreadsheet';
+  }
+  if (
+    mime.startsWith('video/') ||
+    mime.startsWith('audio/') ||
+    ['mp4', 'mov', 'webm', 'mkv', 'mp3', 'wav', 'm4a', 'ogg'].includes(ext)
+  ) {
+    return 'media';
+  }
+  if (
+    mime.startsWith('text/') ||
+    mime.includes('word') ||
+    mime.includes('document') ||
+    mime.includes('presentation') ||
+    mime.includes('powerpoint') ||
+    ['doc', 'docx', 'txt', 'md', 'rtf', 'odt', 'ppt', 'pptx', 'json'].includes(ext)
+  ) {
+    return 'document';
+  }
+  return 'other';
+}
+
+/**
+ * Collects all files & photos stored inside a task's archived renewal cycles
+ * (attachments, to-do photos, and update photos) so users can browse them directly
+ * in the task's Photos & Files section.
+ */
+export function collectTaskArchivedFiles(task: TaskItem): TaskArchivedFileEntry[] {
+  const history = task.renewalHistory || [];
+  const entries: TaskArchivedFileEntry[] = [];
+
+  for (const entry of history) {
+    const folderNameById = new Map(
+      (entry.attachmentFolders || []).map((f) => [f.id, f.name])
+    );
+
+    for (const att of entry.attachments || []) {
+      entries.push({
+        id: `ren:${entry.id}:att:${att.id}`,
+        attachment: att,
+        category: classifyFileCategory(att),
+        origin: 'attachment',
+        renewalId: entry.id,
+        cycleNumber: entry.cycleNumber,
+        dueDate: entry.dueDate,
+        completedAt: entry.completedAt,
+        folderName: att.folderId ? folderNameById.get(att.folderId) : undefined,
+      });
+    }
+
+    for (const td of entry.todos || []) {
+      for (const ph of td.photos || []) {
+        entries.push({
+          id: `ren:${entry.id}:todo:${td.id}:${ph.id}`,
+          attachment: ph,
+          category: classifyFileCategory(ph),
+          origin: 'todo',
+          renewalId: entry.id,
+          cycleNumber: entry.cycleNumber,
+          dueDate: entry.dueDate,
+          completedAt: entry.completedAt,
+        });
+      }
+    }
+
+    for (const upd of entry.updates || []) {
+      for (const ph of upd.photos || []) {
+        entries.push({
+          id: `ren:${entry.id}:upd:${upd.id}:${ph.id}`,
+          attachment: ph,
+          category: classifyFileCategory(ph),
+          origin: 'update',
+          renewalId: entry.id,
+          cycleNumber: entry.cycleNumber,
+          dueDate: entry.dueDate,
+          completedAt: entry.completedAt,
+        });
+      }
+    }
+  }
+
+  return entries;
+}
+
+/**
+ * Aggregates every folder and file added across all tasks (both active tasks and
+ * archived renewal cycles) for the workspace-wide Files & Folders Library.
+ */
+export function collectWorkspaceFilesAndFolders(
+  tasks: TaskItem[],
+  projects: ProjectGroupItem[],
+  lang: LanguageCode
+): {
+  files: WorkspaceFileEntry[];
+  folders: WorkspaceTaskFolderEntry[];
+} {
+  const projectNameById = new Map(
+    projects.map((p) => [p.id, resolveLocalizedText(p.name, p.localizedName, lang)])
+  );
+
+  const files: WorkspaceFileEntry[] = [];
+  const folders: WorkspaceTaskFolderEntry[] = [];
+
+  for (const task of tasks) {
+    const taskTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
+    const projectName =
+      (task.projectId && projectNameById.get(task.projectId)) || task.project || '';
+    const activeFolderMap = new Map(
+      (task.attachmentFolders || []).map((f) => [f.id, f])
+    );
+
+    // 1. Active task attachments
+    for (const att of task.attachments || []) {
+      const folder = att.folderId ? activeFolderMap.get(att.folderId) : undefined;
+      files.push({
+        id: `active:${task.id}:att:${att.id}`,
+        attachment: att,
+        category: classifyFileCategory(att),
+        source: 'active',
+        origin: 'attachment',
+        taskId: task.id,
+        taskTitle,
+        taskStatus: task.status,
+        projectId: task.projectId,
+        projectName,
+        folderId: folder ? `${task.id}:${folder.id}` : undefined,
+        folderName: folder?.name,
+        addedAt: att.addedAt || task.updatedAt || task.createdAt,
+      });
+    }
+
+    // 2. Active task to-do photos
+    for (const td of task.todos || []) {
+      for (const ph of td.photos || []) {
+        files.push({
+          id: `active:${task.id}:todo:${td.id}:${ph.id}`,
+          attachment: ph,
+          category: classifyFileCategory(ph),
+          source: 'active',
+          origin: 'todo',
+          taskId: task.id,
+          taskTitle,
+          taskStatus: task.status,
+          projectId: task.projectId,
+          projectName,
+          addedAt: ph.addedAt || td.createdAt || task.updatedAt,
+        });
+      }
+    }
+
+    // 3. Active task update photos
+    for (const upd of task.updates || []) {
+      for (const ph of upd.photos || []) {
+        files.push({
+          id: `active:${task.id}:upd:${upd.id}:${ph.id}`,
+          attachment: ph,
+          category: classifyFileCategory(ph),
+          source: 'active',
+          origin: 'update',
+          taskId: task.id,
+          taskTitle,
+          taskStatus: task.status,
+          projectId: task.projectId,
+          projectName,
+          addedAt: ph.addedAt || upd.timestamp || task.updatedAt,
+        });
+      }
+    }
+
+    // 4. Active task attachment folders
+    for (const fld of task.attachmentFolders || []) {
+      const folderFiles = (task.attachments || []).filter(
+        (a) => a.folderId === fld.id
+      );
+      const latestFileAt = folderFiles.reduce(
+        (latest, a) => (a.addedAt > latest ? a.addedAt : latest),
+        fld.createdAt
+      );
+      folders.push({
+        id: `${task.id}:${fld.id}`,
+        folderId: fld.id,
+        name: fld.name,
+        createdAt: fld.createdAt,
+        taskId: task.id,
+        taskTitle,
+        projectId: task.projectId,
+        projectName,
+        fileCount: folderFiles.length,
+        latestFileAt,
+        source: 'active',
+      });
+    }
+
+    // 5. Archived renewal cycle files & folders
+    for (const entry of task.renewalHistory || []) {
+      const archivedFolderMap = new Map(
+        (entry.attachmentFolders || []).map((f) => [f.id, f])
+      );
+
+      for (const att of entry.attachments || []) {
+        const fld = att.folderId ? archivedFolderMap.get(att.folderId) : undefined;
+        files.push({
+          id: `archived:${task.id}:${entry.id}:att:${att.id}`,
+          attachment: att,
+          category: classifyFileCategory(att),
+          source: 'archived',
+          origin: 'attachment',
+          taskId: task.id,
+          taskTitle,
+          taskStatus: entry.status,
+          projectId: task.projectId,
+          projectName,
+          folderId: fld ? `${task.id}:ren:${entry.id}:${fld.id}` : undefined,
+          folderName: fld?.name,
+          renewalCycleNumber: entry.cycleNumber,
+          renewalDueDate: entry.dueDate,
+          renewalCompletedAt: entry.completedAt,
+          addedAt: att.addedAt || entry.completedAt,
+        });
+      }
+
+      for (const td of entry.todos || []) {
+        for (const ph of td.photos || []) {
+          files.push({
+            id: `archived:${task.id}:${entry.id}:todo:${td.id}:${ph.id}`,
+            attachment: ph,
+            category: classifyFileCategory(ph),
+            source: 'archived',
+            origin: 'todo',
+            taskId: task.id,
+            taskTitle,
+            taskStatus: entry.status,
+            projectId: task.projectId,
+            projectName,
+            renewalCycleNumber: entry.cycleNumber,
+            renewalDueDate: entry.dueDate,
+            renewalCompletedAt: entry.completedAt,
+            addedAt: ph.addedAt || entry.completedAt,
+          });
+        }
+      }
+
+      for (const upd of entry.updates || []) {
+        for (const ph of upd.photos || []) {
+          files.push({
+            id: `archived:${task.id}:${entry.id}:upd:${upd.id}:${ph.id}`,
+            attachment: ph,
+            category: classifyFileCategory(ph),
+            source: 'archived',
+            origin: 'update',
+            taskId: task.id,
+            taskTitle,
+            taskStatus: entry.status,
+            projectId: task.projectId,
+            projectName,
+            renewalCycleNumber: entry.cycleNumber,
+            renewalDueDate: entry.dueDate,
+            renewalCompletedAt: entry.completedAt,
+            addedAt: ph.addedAt || entry.completedAt,
+          });
+        }
+      }
+
+      for (const fld of entry.attachmentFolders || []) {
+        const folderFiles = (entry.attachments || []).filter(
+          (a) => a.folderId === fld.id
+        );
+        if (folderFiles.length === 0) continue;
+        const latestFileAt = folderFiles.reduce(
+          (latest, a) => (a.addedAt > latest ? a.addedAt : latest),
+          entry.completedAt
+        );
+        folders.push({
+          id: `${task.id}:ren:${entry.id}:${fld.id}`,
+          folderId: fld.id,
+          name: fld.name,
+          createdAt: fld.createdAt,
+          taskId: task.id,
+          taskTitle,
+          projectId: task.projectId,
+          projectName,
+          fileCount: folderFiles.length,
+          latestFileAt,
+          source: 'archived',
+        });
+      }
+    }
+  }
+
+  return { files, folders };
+}
+
+export function sortWorkspaceFiles(
+  files: WorkspaceFileEntry[],
+  sortBy: 'name' | 'date' | 'type' | 'size',
+  direction: 'asc' | 'desc' = 'desc'
+): WorkspaceFileEntry[] {
+  const mult = direction === 'asc' ? 1 : -1;
+  return [...files].sort((a, b) => {
+    switch (sortBy) {
+      case 'name':
+        return a.attachment.name.localeCompare(b.attachment.name) * mult;
+      case 'type': {
+        const catCmp = a.category.localeCompare(b.category);
+        if (catCmp !== 0) return catCmp * mult;
+        return a.attachment.name.localeCompare(b.attachment.name) * mult;
+      }
+      case 'size':
+        return (a.attachment.sizeBytes - b.attachment.sizeBytes) * mult;
+      case 'date':
+      default: {
+        const timeA = new Date(a.addedAt).getTime() || 0;
+        const timeB = new Date(b.addedAt).getTime() || 0;
+        if (timeA !== timeB) return (timeA - timeB) * mult;
+        return a.attachment.name.localeCompare(b.attachment.name);
+      }
+    }
+  });
 }
 
 

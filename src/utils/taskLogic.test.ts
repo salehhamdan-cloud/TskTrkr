@@ -8,6 +8,9 @@ import {
   addUpdateToTask,
   annotatePhotoInTask,
   calculateTaskProgress,
+  classifyFileCategory,
+  collectTaskArchivedFiles,
+  collectWorkspaceFilesAndFolders,
   computeProjectMetrics,
   createAttachmentFolderInTask,
   createFolder,
@@ -21,6 +24,7 @@ import {
   editAttachmentInTask,
   editTodoInTask,
   editUpdateInTask,
+  filterTasksForPdfExport,
   formatFileSize,
   getTaskCalendarDatesInRange,
   isRecurringTask,
@@ -37,6 +41,7 @@ import {
   reorderTodosInTask,
   resolveFilePreviewKind,
   searchWorkspace,
+  sortWorkspaceFiles,
   toggleTaskDone,
   toggleTodoInTask,
   updateFolder,
@@ -44,6 +49,7 @@ import {
 } from './taskLogic';
 import {
   buildPdfFromJpegBytes,
+  buildTaskPdfReportLines,
   computeThumbnailDrawRect,
   formatPdfBrandingMeta,
   hasPdfBranding,
@@ -1990,6 +1996,338 @@ test('Task attachment folders organize, rename, move, duplicate, and safely unfi
   // Deleting a renewal archive entry removes it cleanly
   task = deleteRenewalArchiveEntry(task, 'ren-1', '2026-12-01T09:20:00Z');
   assert.equal(task.renewalHistory?.length, 0);
+});
+
+test('collectTaskArchivedFiles, collectWorkspaceFilesAndFolders, classifyFileCategory, and sortWorkspaceFiles index active and archived files cleanly', () => {
+  const archivedTask = makeMockTask({
+    id: 'tsk-lib-1',
+    folderId: 'fld-1',
+    projectId: 'prj-1',
+    project: 'Site Operations',
+    title: 'Monthly Elevator Inspection',
+    attachmentFolders: [
+      { id: 'af-active', name: 'Certificates', createdAt: '2026-12-01T08:00:00Z' },
+    ],
+    attachments: [
+      {
+        id: 'att-active-1',
+        name: 'cert-dec.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 4200,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        folderId: 'af-active',
+        addedAt: '2026-12-10T10:00:00Z',
+      },
+      {
+        id: 'att-active-2',
+        name: 'budget.xlsx',
+        type: 'file',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        sizeBytes: 1800,
+        url: 'data:application/octet-stream;base64,AAAA',
+        addedAt: '2026-12-11T10:00:00Z',
+      },
+    ],
+    todos: [
+      {
+        id: 'td-active',
+        title: 'Check motor room',
+        completed: false,
+        createdAt: '2026-12-01T08:00:00Z',
+        photos: [
+          {
+            id: 'tdp-active-1',
+            name: 'motor.jpg',
+            type: 'photo',
+            mimeType: 'image/jpeg',
+            sizeBytes: 9500,
+            url: 'data:image/jpeg;base64,AAAA',
+            addedAt: '2026-12-12T10:00:00Z',
+          },
+        ],
+      },
+    ],
+    updates: [],
+    renewalHistory: [
+      {
+        id: 'ren-oct',
+        cycleNumber: 1,
+        dueDate: '2026-10-15',
+        completedAt: '2026-10-15T14:00:00Z',
+        title: 'Monthly Elevator Inspection',
+        description: 'October cycle',
+        priority: 'high',
+        status: 'completed',
+        manualProgress: 100,
+        attachmentFolders: [
+          { id: 'af-oct', name: 'October Signed Forms', createdAt: '2026-10-01T08:00:00Z' },
+        ],
+        attachments: [
+          {
+            id: 'att-oct-1',
+            name: 'signed-oct.pdf',
+            type: 'file',
+            mimeType: 'application/pdf',
+            sizeBytes: 3100,
+            url: 'data:application/pdf;base64,JVBERi0=',
+            folderId: 'af-oct',
+            addedAt: '2026-10-14T11:00:00Z',
+          },
+        ],
+        todos: [
+          {
+            id: 'td-oct',
+            title: 'Check brake pads',
+            completed: true,
+            createdAt: '2026-10-01T08:00:00Z',
+            photos: [
+              {
+                id: 'tdp-oct-1',
+                name: 'brakes-oct.png',
+                type: 'photo',
+                mimeType: 'image/png',
+                sizeBytes: 6200,
+                url: 'data:image/png;base64,AAAA',
+                addedAt: '2026-10-14T12:00:00Z',
+              },
+            ],
+          },
+        ],
+        updates: [
+          {
+            id: 'upd-oct-1',
+            content: 'Replaced relay switch',
+            timestamp: '2026-10-15T13:00',
+            author: 'Saleh',
+            photos: [
+              {
+                id: 'updp-oct-1',
+                name: 'relay-oct.jpg',
+                type: 'photo',
+                mimeType: 'image/jpeg',
+                sizeBytes: 5100,
+                url: 'data:image/jpeg;base64,BBBB',
+                addedAt: '2026-10-15T13:00:00Z',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  // 1. Task archived files helper collects attachments + todo photos + update photos from renewalHistory
+  const archivedEntries = collectTaskArchivedFiles(archivedTask);
+  assert.equal(archivedEntries.length, 3);
+  const attEntry = archivedEntries.find((e) => e.attachment.id === 'att-oct-1');
+  assert.ok(attEntry);
+  assert.equal(attEntry!.folderName, 'October Signed Forms');
+  assert.equal(attEntry!.cycleNumber, 1);
+  assert.equal(attEntry!.origin, 'attachment');
+  assert.equal(
+    archivedEntries.some((e) => e.attachment.id === 'tdp-oct-1' && e.origin === 'todo'),
+    true
+  );
+  assert.equal(
+    archivedEntries.some((e) => e.attachment.id === 'updp-oct-1' && e.origin === 'update'),
+    true
+  );
+
+  // 2. File category classification covers photos, pdf, spreadsheet, document, media, other
+  assert.equal(classifyFileCategory({ name: 'a.jpg', type: 'photo', mimeType: 'image/jpeg' }), 'photo');
+  assert.equal(classifyFileCategory({ name: 'a.pdf', type: 'file', mimeType: 'application/pdf' }), 'pdf');
+  assert.equal(classifyFileCategory({ name: 'a.xlsx', type: 'file', mimeType: '' }), 'spreadsheet');
+  assert.equal(classifyFileCategory({ name: 'a.docx', type: 'file', mimeType: '' }), 'document');
+  assert.equal(classifyFileCategory({ name: 'a.mp4', type: 'file', mimeType: 'video/mp4' }), 'media');
+  assert.equal(classifyFileCategory({ name: 'a.zip', type: 'file', mimeType: 'application/zip' }), 'other');
+
+  // 3. Workspace files & folders aggregation combines active and archived files & folders
+  const projects = [
+    {
+      id: 'prj-1',
+      folderId: 'fld-1',
+      name: 'Site Operations',
+      description: '',
+      createdAt: '2026-10-01T00:00:00Z',
+    },
+  ];
+  const library = collectWorkspaceFilesAndFolders([archivedTask], projects, 'en');
+  assert.equal(library.files.length, 6); // 3 active + 3 archived
+  assert.equal(library.files.filter((f) => f.source === 'archived').length, 3);
+  assert.equal(library.files.filter((f) => f.source === 'active').length, 3);
+  assert.equal(library.folders.length, 2); // Certificates (active) + October Signed Forms (archived)
+
+  // 4. Sorting by name, date, type, and size works in both directions
+  const byNameAsc = sortWorkspaceFiles(library.files, 'name', 'asc');
+  assert.equal(byNameAsc[0].attachment.name, 'brakes-oct.png');
+  assert.equal(byNameAsc[byNameAsc.length - 1].attachment.name, 'signed-oct.pdf');
+
+  const byDateDesc = sortWorkspaceFiles(library.files, 'date', 'desc');
+  assert.equal(byDateDesc[0].attachment.id, 'tdp-active-1'); // 2026-12-12
+  assert.equal(byDateDesc[byDateDesc.length - 1].attachment.id, 'att-oct-1'); // 2026-10-14
+
+  const bySizeDesc = sortWorkspaceFiles(library.files, 'size', 'desc');
+  assert.equal(bySizeDesc[0].attachment.id, 'tdp-active-1'); // 9500 bytes
+  assert.equal(bySizeDesc[bySizeDesc.length - 1].attachment.id, 'att-active-2'); // 1800 bytes
+
+  const byTypeAsc = sortWorkspaceFiles(library.files, 'type', 'asc');
+  assert.equal(byTypeAsc[0].category, 'pdf');
+});
+
+test('filterTasksForPdfExport and buildTaskPdfReportLines honor section toggles, completed/active scopes, and archived renewal cycles', () => {
+  const activeTask = makeMockTask({
+    id: 'tsk-active',
+    title: 'Active Pump Maintenance',
+    status: 'in_progress',
+    description: 'Inspect main booster pump',
+    todos: [
+      { id: 'td-a1', title: 'Check pressure gauge', completed: false, createdAt: '2026-12-01T08:00:00Z' },
+    ],
+    updates: [
+      {
+        id: 'upd-a1',
+        content: 'Ordered spare gasket',
+        timestamp: '2026-12-02T09:00',
+        author: 'Saleh',
+        photos: [],
+      },
+    ],
+    attachments: [
+      {
+        id: 'att-a1',
+        name: 'pump-manual.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 2048,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        addedAt: '2026-12-02T09:00:00Z',
+      },
+    ],
+    renewalHistory: [
+      {
+        id: 'ren-c1',
+        cycleNumber: 1,
+        dueDate: '2026-10-01',
+        completedAt: '2026-10-01T15:00:00Z',
+        title: 'Active Pump Maintenance',
+        description: 'Cycle 1 description',
+        priority: 'medium',
+        status: 'completed',
+        manualProgress: 100,
+        todos: [{ id: 'td-c1', title: 'Cycle 1 check', completed: true, createdAt: '2026-10-01T08:00:00Z' }],
+        updates: [{ id: 'upd-c1', content: 'Cycle 1 all good', timestamp: '2026-10-01T14:00', author: 'Saleh', photos: [] }],
+        attachments: [],
+      },
+      {
+        id: 'ren-c2',
+        cycleNumber: 2,
+        dueDate: '2026-11-01',
+        completedAt: '2026-11-01T15:00:00Z',
+        title: 'Active Pump Maintenance',
+        description: 'Cycle 2 description',
+        priority: 'medium',
+        status: 'completed',
+        manualProgress: 100,
+        todos: [{ id: 'td-c2', title: 'Cycle 2 check', completed: true, createdAt: '2026-11-01T08:00:00Z' }],
+        updates: [],
+        attachments: [],
+      },
+    ],
+  });
+
+  const completedTask = makeMockTask({
+    id: 'tsk-done',
+    title: 'Completed Roof Waterproofing',
+    status: 'completed',
+    manualProgress: 100,
+    todos: [],
+  });
+
+  const simpleDoneTask = makeMockTask({
+    id: 'tsk-simple-done',
+    title: 'Lock Roof Hatch',
+    status: 'completed',
+    simpleCompletion: true,
+    todos: [],
+  });
+
+  const allTasks = [activeTask, completedTask, simpleDoneTask];
+
+  // 1. Scope filtering: active only vs completed/archive only vs specific IDs
+  const activeOnly = filterTasksForPdfExport(allTasks, {
+    includeActiveTasks: true,
+    includeCompletedTasks: false,
+  });
+  assert.deepEqual(
+    activeOnly.map((t) => t.id),
+    ['tsk-active']
+  );
+
+  const completedAndArchive = filterTasksForPdfExport(allTasks, {
+    includeActiveTasks: false,
+    includeCompletedTasks: true,
+    includeRenewalHistory: true,
+  });
+  // Includes completed tasks AND activeTask because it has renewalHistory when includeRenewalHistory is true
+  assert.deepEqual(
+    completedAndArchive.map((t) => t.id),
+    ['tsk-active', 'tsk-done', 'tsk-simple-done']
+  );
+
+  const completedOnlyNoRenewals = filterTasksForPdfExport(allTasks, {
+    includeActiveTasks: false,
+    includeCompletedTasks: true,
+    includeRenewalHistory: false,
+  });
+  assert.deepEqual(
+    completedOnlyNoRenewals.map((t) => t.id),
+    ['tsk-done', 'tsk-simple-done']
+  );
+
+  const specificPicked = filterTasksForPdfExport(allTasks, {
+    selectedTaskIds: ['tsk-done'],
+  });
+  assert.deepEqual(
+    specificPicked.map((t) => t.id),
+    ['tsk-done']
+  );
+
+  // 2. Selective PDF report lines honor toggled sections and selectedRenewalIds
+  const t = TRANSLATIONS.en;
+  const fullLines = buildTaskPdfReportLines(activeTask, 'en', t, {
+    includeDescription: true,
+    includeTodos: true,
+    includeUpdates: true,
+    includePhotos: true,
+    includeFilesList: true,
+    includeRenewalHistory: true,
+  });
+  const fullText = fullLines.map((l) => l.text).join('\n');
+  assert.equal(fullText.includes('Inspect main booster pump'), true);
+  assert.equal(fullText.includes('Check pressure gauge'), true);
+  assert.equal(fullText.includes('Ordered spare gasket'), true);
+  assert.equal(fullText.includes('pump-manual.pdf'), true);
+  assert.equal(fullText.includes('Cycle 1 check'), true);
+  assert.equal(fullText.includes('Cycle 2 check'), true);
+
+  // Exclude description, updates, files, and restrict archived renewals to ren-c2 only
+  const customLines = buildTaskPdfReportLines(activeTask, 'en', t, {
+    includeDescription: false,
+    includeTodos: true,
+    includeUpdates: false,
+    includePhotos: false,
+    includeFilesList: false,
+    includeRenewalHistory: true,
+    selectedRenewalIds: ['ren-c2'],
+  });
+  const customText = customLines.map((l) => l.text).join('\n');
+  assert.equal(customText.includes('Inspect main booster pump'), false);
+  assert.equal(customText.includes('Check pressure gauge'), true);
+  assert.equal(customText.includes('Ordered spare gasket'), false);
+  assert.equal(customText.includes('pump-manual.pdf'), false);
+  assert.equal(customText.includes('Cycle 1 check'), false);
+  assert.equal(customText.includes('Cycle 2 check'), true);
 });
 
 

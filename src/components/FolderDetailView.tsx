@@ -50,6 +50,7 @@ interface FolderDetailViewProps {
   onReorderProjects?: (sourceProjectId: string, targetProjectId: string) => void;
   onMoveProject?: (projectId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
+  onOpenPdfExport?: (preset?: 'all' | 'completed' | 'active') => void;
   onDeleteProject: (projectId: string) => void;
 }
 
@@ -69,6 +70,7 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
   onReorderProjects,
   onMoveProject,
   onTogglePinProject,
+  onOpenPdfExport,
   onDeleteProject,
 }) => {
   const folderDisplayName = resolveLocalizedText(
@@ -253,7 +255,11 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
               <button
                 type="button"
                 data-testid="export-folder-pdf-btn"
-                onClick={() => exportFolderToPdf(folder, projects, folderTasks, lang, t)}
+                onClick={() =>
+                  onOpenPdfExport
+                    ? onOpenPdfExport('all')
+                    : exportFolderToPdf(folder, projects, folderTasks, lang, t)
+                }
                 aria-label={t.exportFolderPdfButton}
                 title={t.exportFolderPdfButton}
                 className="h-9 w-9 sm:w-auto sm:px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"

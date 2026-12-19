@@ -86,6 +86,52 @@ export interface TranslationDictionary {
   renewCycleNowButton: string;
   deleteRenewalEntryButton: string;
   renewalArchivedToast: string;
+  fileFoldersArchivedLabel: string;
+  archivedFromCycleLabel: string;
+  pdfExportModalTitle: string;
+  pdfExportSectionsLabel: string;
+  pdfExportScopeLabel: string;
+  pdfExportPresetAll: string;
+  pdfExportPresetActive: string;
+  pdfExportPresetCompleted: string;
+  pdfIncludeDescription: string;
+  pdfIncludeTodos: string;
+  pdfIncludeUpdates: string;
+  pdfIncludePhotos: string;
+  pdfIncludeFilesList: string;
+  pdfIncludeRenewalHistory: string;
+  pdfIncludeActiveTasks: string;
+  pdfIncludeCompletedTasks: string;
+  pdfSelectSpecificTasksLabel: string;
+  pdfSelectAllButton: string;
+  pdfClearSelectionButton: string;
+  pdfExportArchiveButton: string;
+  pdfExportCompletedButton: string;
+  pdfExportNowButton: string;
+  pdfExportingLabel: string;
+  filesLibraryNav: string;
+  filesLibraryTitle: string;
+  filesLibrarySubtitle: string;
+  filesLibrarySearchPlaceholder: string;
+  filesOrganizeByLabel: string;
+  filesOrganizeByName: string;
+  filesOrganizeByDate: string;
+  filesOrganizeByType: string;
+  filesOrganizeByFolders: string;
+  filesSourceAll: string;
+  filesSourceActive: string;
+  filesSourceArchived: string;
+  fileCategoryPhoto: string;
+  fileCategoryPdf: string;
+  fileCategoryDocument: string;
+  fileCategorySpreadsheet: string;
+  fileCategoryMedia: string;
+  fileCategoryOther: string;
+  filesLibraryEmpty: string;
+  filesOpenTaskButton: string;
+  filesAllFoldersTitle: string;
+  filesViewList: string;
+  filesViewGrid: string;
   attachmentCaptionPlaceholder: string;
   uploadPhotoButton: string;
   attachFileButton: string;
@@ -616,6 +662,52 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     renewCycleNowButton: 'Complete & Archive Cycle',
     deleteRenewalEntryButton: 'Remove Archived Cycle',
     renewalArchivedToast: 'Cycle archived inside this task! Next due date scheduled.',
+    fileFoldersArchivedLabel: 'Archived Files',
+    archivedFromCycleLabel: 'From Cycle',
+    pdfExportModalTitle: 'Customize PDF Export',
+    pdfExportSectionsLabel: 'Content to Include',
+    pdfExportScopeLabel: 'Tasks to Include',
+    pdfExportPresetAll: 'All Tasks',
+    pdfExportPresetActive: 'Active Only',
+    pdfExportPresetCompleted: 'Completed & Archive',
+    pdfIncludeDescription: 'Description & Details',
+    pdfIncludeTodos: 'Checklist & Sub-items',
+    pdfIncludeUpdates: 'Updates Log',
+    pdfIncludePhotos: 'Attached Photos',
+    pdfIncludeFilesList: 'Files List',
+    pdfIncludeRenewalHistory: 'Archived Renewal Cycles',
+    pdfIncludeActiveTasks: 'Active Tasks',
+    pdfIncludeCompletedTasks: 'Completed Tasks',
+    pdfSelectSpecificTasksLabel: 'Choose Specific Tasks',
+    pdfSelectAllButton: 'Select All',
+    pdfClearSelectionButton: 'Clear',
+    pdfExportArchiveButton: 'Export Archive PDF',
+    pdfExportCompletedButton: 'Export Completed PDF',
+    pdfExportNowButton: 'Export PDF',
+    pdfExportingLabel: 'Generating PDF...',
+    filesLibraryNav: 'Files & Folders',
+    filesLibraryTitle: 'Files & Folders Library',
+    filesLibrarySubtitle: 'All task folders and files across active tasks and archived renewal cycles.',
+    filesLibrarySearchPlaceholder: 'Search files, folders, or tasks...',
+    filesOrganizeByLabel: 'Organize by',
+    filesOrganizeByName: 'Name',
+    filesOrganizeByDate: 'Date',
+    filesOrganizeByType: 'Type',
+    filesOrganizeByFolders: 'Folders',
+    filesSourceAll: 'All',
+    filesSourceActive: 'Active',
+    filesSourceArchived: 'Archived',
+    fileCategoryPhoto: 'Photos & Images',
+    fileCategoryPdf: 'PDF Documents',
+    fileCategoryDocument: 'Documents',
+    fileCategorySpreadsheet: 'Spreadsheets',
+    fileCategoryMedia: 'Audio & Video',
+    fileCategoryOther: 'Other Files',
+    filesLibraryEmpty: 'No files or folders match your current filter.',
+    filesOpenTaskButton: 'Open Task',
+    filesAllFoldersTitle: 'Task Folders',
+    filesViewList: 'List',
+    filesViewGrid: 'Grid',
     attachmentCaptionPlaceholder: 'Caption or file note (optional)...',
     uploadPhotoButton: 'Add Photo',
     attachFileButton: 'Add File',
@@ -1131,6 +1223,52 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     renewCycleNowButton: 'إكمال وأرشفة الدورة',
     deleteRenewalEntryButton: 'حذف السجل المؤرشف',
     renewalArchivedToast: 'تمت أرشفة الدورة داخل نفس المهمة وتحديث موعد التجديد القادم.',
+    fileFoldersArchivedLabel: 'ملفات الأرشيف',
+    archivedFromCycleLabel: 'من الدورة',
+    pdfExportModalTitle: 'تخصيص تصدير PDF',
+    pdfExportSectionsLabel: 'المحتوى المضمن في التقرير',
+    pdfExportScopeLabel: 'المهام المضمنة',
+    pdfExportPresetAll: 'كل المهام',
+    pdfExportPresetActive: 'النشطة فقط',
+    pdfExportPresetCompleted: 'المكتملة والأرشيف',
+    pdfIncludeDescription: 'الوصف والتفاصيل',
+    pdfIncludeTodos: 'قائمة المهام والبنود الفرعية',
+    pdfIncludeUpdates: 'سجل التحديثات',
+    pdfIncludePhotos: 'الصور المرفقة',
+    pdfIncludeFilesList: 'قائمة الملفات',
+    pdfIncludeRenewalHistory: 'سجل الدورات المؤرشفة',
+    pdfIncludeActiveTasks: 'المهام النشطة',
+    pdfIncludeCompletedTasks: 'المهام المكتملة',
+    pdfSelectSpecificTasksLabel: 'اختيار مهام محددة',
+    pdfSelectAllButton: 'تحديد الكل',
+    pdfClearSelectionButton: 'إلغاء التحديد',
+    pdfExportArchiveButton: 'تصدير الأرشيف PDF',
+    pdfExportCompletedButton: 'تصدير المكتملة PDF',
+    pdfExportNowButton: 'تصدير PDF',
+    pdfExportingLabel: 'جاري إنشاء PDF...',
+    filesLibraryNav: 'الملفات والمجلدات',
+    filesLibraryTitle: 'مكتبة الملفات والمجلدات',
+    filesLibrarySubtitle: 'جميع مجلدات وملفات المهام النشطة والدورات المؤرشفة في مكان واحد.',
+    filesLibrarySearchPlaceholder: 'ابحث في الملفات أو المجلدات أو المهام...',
+    filesOrganizeByLabel: 'تنظيم حسب',
+    filesOrganizeByName: 'الاسم',
+    filesOrganizeByDate: 'التاريخ',
+    filesOrganizeByType: 'النوع',
+    filesOrganizeByFolders: 'المجلدات',
+    filesSourceAll: 'الكل',
+    filesSourceActive: 'النشطة',
+    filesSourceArchived: 'الأرشيف',
+    fileCategoryPhoto: 'الصور',
+    fileCategoryPdf: 'ملفات PDF',
+    fileCategoryDocument: 'المستندات',
+    fileCategorySpreadsheet: 'جداول البيانات',
+    fileCategoryMedia: 'الصوت والفيديو',
+    fileCategoryOther: 'ملفات أخرى',
+    filesLibraryEmpty: 'لا توجد ملفات أو مجلدات تطابق التصفية الحالية.',
+    filesOpenTaskButton: 'فتح المهمة',
+    filesAllFoldersTitle: 'مجلدات المهام',
+    filesViewList: 'قائمة',
+    filesViewGrid: 'شبكة',
     attachmentCaptionPlaceholder: 'وصف الصورة أو الملف (اختياري)...',
     uploadPhotoButton: 'إرفاق صورة',
     attachFileButton: 'إرفاق ملف',
@@ -1646,6 +1784,52 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     renewCycleNowButton: 'השלם וארכב מחזור',
     deleteRenewalEntryButton: 'מחק מחזור מהארכיון',
     renewalArchivedToast: 'המחזור נשמר בארכיון בתוך המשימה ותאריך היעד הבא עודכן.',
+    fileFoldersArchivedLabel: 'קבצי ארכיון',
+    archivedFromCycleLabel: 'ממחזור',
+    pdfExportModalTitle: 'התאמת ייצוא PDF',
+    pdfExportSectionsLabel: 'תוכן לכלול בדוח',
+    pdfExportScopeLabel: 'משימות לכלול',
+    pdfExportPresetAll: 'כל המשימות',
+    pdfExportPresetActive: 'פעילות בלבד',
+    pdfExportPresetCompleted: 'הושלמו וארכיון',
+    pdfIncludeDescription: 'תיאור ופרטים',
+    pdfIncludeTodos: 'רשימת משימות ותתי-סעיפים',
+    pdfIncludeUpdates: 'יומן עדכונים',
+    pdfIncludePhotos: 'תמונות מצורפות',
+    pdfIncludeFilesList: 'רשימת קבצים',
+    pdfIncludeRenewalHistory: 'מחזורי חידוש בארכיון',
+    pdfIncludeActiveTasks: 'משימות פעילות',
+    pdfIncludeCompletedTasks: 'משימות שהושלמו',
+    pdfSelectSpecificTasksLabel: 'בחירת משימות ספציפיות',
+    pdfSelectAllButton: 'בחר הכל',
+    pdfClearSelectionButton: 'נקה',
+    pdfExportArchiveButton: 'ייצא ארכיון PDF',
+    pdfExportCompletedButton: 'ייצא שהושלמו PDF',
+    pdfExportNowButton: 'ייצא PDF',
+    pdfExportingLabel: 'מייצר PDF...',
+    filesLibraryNav: 'קבצים ותיקיות',
+    filesLibraryTitle: 'ספריית קבצים ותיקיות',
+    filesLibrarySubtitle: 'כל התיקיות והקבצים שנוספו למשימות פעילות ולמחזורי חידוש בארכיון.',
+    filesLibrarySearchPlaceholder: 'חפש קבצים, תיקיות או משימות...',
+    filesOrganizeByLabel: 'ארגן לפי',
+    filesOrganizeByName: 'שם',
+    filesOrganizeByDate: 'תאריך',
+    filesOrganizeByType: 'סוג',
+    filesOrganizeByFolders: 'תיקיות',
+    filesSourceAll: 'הכל',
+    filesSourceActive: 'פעילות',
+    filesSourceArchived: 'ארכיון',
+    fileCategoryPhoto: 'תמונות',
+    fileCategoryPdf: 'מסמכי PDF',
+    fileCategoryDocument: 'מסמכים',
+    fileCategorySpreadsheet: 'גיליונות אלקטרוניים',
+    fileCategoryMedia: 'אודיו ווידאו',
+    fileCategoryOther: 'קבצים אחרים',
+    filesLibraryEmpty: 'אין קבצים או תיקיות התואמים לסינון הנוכחי.',
+    filesOpenTaskButton: 'פתח משימה',
+    filesAllFoldersTitle: 'תיקיות משימות',
+    filesViewList: 'רשימה',
+    filesViewGrid: 'רשת',
     attachmentCaptionPlaceholder: 'כיתוב לתמונה או לקובץ (אופציונלי)...',
     uploadPhotoButton: 'הוסף תמונה',
     attachFileButton: 'הוסף קובץ',

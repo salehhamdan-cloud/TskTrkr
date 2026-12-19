@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Copy,
   Folder,
+  FolderOpen,
   FolderPlus,
   GripVertical,
   Layers,
@@ -36,7 +37,10 @@ import {
   resolveLocalizedText,
   TranslationDictionary,
 } from '../i18n/translations';
-import { calculateTaskProgress } from '../utils/taskLogic';
+import {
+  calculateTaskProgress,
+  collectWorkspaceFilesAndFolders,
+} from '../utils/taskLogic';
 
 interface SidebarTreeProps {
   folders: FolderItem[];
@@ -144,6 +148,11 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   const completedTasks = tasks.filter(
     (tsk) => getSidebarTaskVisualState(tsk, calculateTaskProgress(tsk)) === 'completed'
   );
+  const workspaceFilesCount = collectWorkspaceFilesAndFolders(
+    tasks,
+    projects,
+    lang
+  ).files.length;
   const projectNameById = new Map(
     projects.map((p) => [p.id, resolveLocalizedText(p.name, p.localizedName, lang)])
   );
@@ -356,6 +365,33 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             <Calendar className="w-4 h-4 shrink-0" />
             <span className="truncate">{t.calendarNav}</span>
           </span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="sidebar-files-btn"
+          onClick={() => onSelectNode({ type: 'files' })}
+          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+            selectedNode.type === 'files'
+              ? 'bg-blue-600 text-white'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2.5 truncate">
+            <FolderOpen className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t.filesLibraryNav}</span>
+          </span>
+          {workspaceFilesCount > 0 && (
+            <span
+              className={`font-mono tabular-nums text-[11px] ${
+                selectedNode.type === 'files'
+                  ? 'text-blue-100'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              {workspaceFilesCount}
+            </span>
+          )}
         </button>
 
         <button

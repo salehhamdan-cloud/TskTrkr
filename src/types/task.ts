@@ -172,6 +172,7 @@ export interface TaskTemplate {
 export type SelectedSidebarNode =
   | { type: 'dashboard' }
   | { type: 'calendar' }
+  | { type: 'files' }
   | { type: 'settings' }
   | { type: 'trash' }
   | { type: 'notifications' }
@@ -280,5 +281,71 @@ export interface PdfBrandingProfile {
   phone: string;
   email: string;
   logoDataUrl?: string;
+}
+
+export interface PdfExportOptions {
+  includeDescription: boolean;
+  includeTodos: boolean;
+  includeUpdates: boolean;
+  includePhotos: boolean;
+  includeFilesList: boolean;
+  includeRenewalHistory: boolean;
+  includeActiveTasks: boolean;
+  includeCompletedTasks: boolean;
+  selectedTaskIds?: string[];
+  selectedRenewalIds?: string[];
+}
+
+export type WorkspaceFileCategory =
+  | 'photo'
+  | 'pdf'
+  | 'document'
+  | 'spreadsheet'
+  | 'media'
+  | 'other';
+
+export interface TaskArchivedFileEntry {
+  id: string;
+  attachment: TaskAttachment;
+  category: WorkspaceFileCategory;
+  origin: 'attachment' | 'todo' | 'update';
+  renewalId: string;
+  cycleNumber: number;
+  dueDate: string;
+  completedAt: string;
+  folderName?: string;
+}
+
+export interface WorkspaceFileEntry {
+  id: string;
+  attachment: TaskAttachment;
+  category: WorkspaceFileCategory;
+  source: 'active' | 'archived';
+  origin: 'attachment' | 'todo' | 'update';
+  taskId: string;
+  taskTitle: string;
+  taskStatus: TaskStatus;
+  projectId?: string;
+  projectName: string;
+  folderId?: string;
+  folderName?: string;
+  renewalCycleNumber?: number;
+  renewalDueDate?: string;
+  renewalCompletedAt?: string;
+  addedAt: string;
+}
+
+export interface WorkspaceTaskFolderEntry {
+  id: string;
+  folderId: string;
+  name: string;
+  createdAt: string;
+  taskId: string;
+  taskTitle: string;
+  projectId?: string;
+  projectName: string;
+  fileCount: number;
+  latestFileAt: string;
+  source: 'active' | 'archived';
 }
 
