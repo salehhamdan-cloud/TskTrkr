@@ -132,6 +132,16 @@ export interface TranslationDictionary {
   filesAllFoldersTitle: string;
   filesViewList: string;
   filesViewGrid: string;
+  filesOrganizeByTask: string;
+  filesFilterAllTasks: string;
+  filesFilterByTaskLabel: string;
+  filesMainTaskFolderBadge: string;
+  filesSubfoldersLabel: string;
+  newSubfolderButton: string;
+  parentFolderLabel: string;
+  mainTaskFolderRootOption: string;
+  completedAutoFolderTag: string;
+  subfoldersCountLabel: string;
   attachmentCaptionPlaceholder: string;
   uploadPhotoButton: string;
   attachFileButton: string;
@@ -708,6 +718,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     filesAllFoldersTitle: 'Task Folders',
     filesViewList: 'List',
     filesViewGrid: 'Grid',
+    filesOrganizeByTask: 'Task',
+    filesFilterAllTasks: 'All Tasks',
+    filesFilterByTaskLabel: 'Filter by task',
+    filesMainTaskFolderBadge: 'Main Folder',
+    filesSubfoldersLabel: 'Sub-folders',
+    newSubfolderButton: 'Sub-folder',
+    parentFolderLabel: 'Parent Folder',
+    mainTaskFolderRootOption: 'Main Task Folder (Root)',
+    completedAutoFolderTag: 'Completed Archive',
+    subfoldersCountLabel: 'sub-folders',
     attachmentCaptionPlaceholder: 'Caption or file note (optional)...',
     uploadPhotoButton: 'Add Photo',
     attachFileButton: 'Add File',
@@ -1269,6 +1289,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     filesAllFoldersTitle: 'مجلدات المهام',
     filesViewList: 'قائمة',
     filesViewGrid: 'شبكة',
+    filesOrganizeByTask: 'المهمة',
+    filesFilterAllTasks: 'جميع المهام',
+    filesFilterByTaskLabel: 'تصفية حسب المهمة',
+    filesMainTaskFolderBadge: 'المجلد الرئيسي',
+    filesSubfoldersLabel: 'مجلدات فرعية',
+    newSubfolderButton: 'مجلد فرعي',
+    parentFolderLabel: 'المجلد الأب',
+    mainTaskFolderRootOption: 'مجلد المهمة الرئيسي',
+    completedAutoFolderTag: 'أرشيف مكتمل',
+    subfoldersCountLabel: 'مجلدات فرعية',
     attachmentCaptionPlaceholder: 'وصف الصورة أو الملف (اختياري)...',
     uploadPhotoButton: 'إرفاق صورة',
     attachFileButton: 'إرفاق ملف',
@@ -1830,6 +1860,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     filesAllFoldersTitle: 'תיקיות משימות',
     filesViewList: 'רשימה',
     filesViewGrid: 'רשת',
+    filesOrganizeByTask: 'משימה',
+    filesFilterAllTasks: 'כל המשימות',
+    filesFilterByTaskLabel: 'סנן לפי משימה',
+    filesMainTaskFolderBadge: 'תיקייה ראשית',
+    filesSubfoldersLabel: 'תיקיות משנה',
+    newSubfolderButton: 'תיקיית משנה',
+    parentFolderLabel: 'תיקיית אב',
+    mainTaskFolderRootOption: 'תיקיית המשימה הראשית',
+    completedAutoFolderTag: 'ארכיון הושלם',
+    subfoldersCountLabel: 'תיקיות משנה',
     attachmentCaptionPlaceholder: 'כיתוב לתמונה או לקובץ (אופציונלי)...',
     uploadPhotoButton: 'הוסף תמונה',
     attachFileButton: 'הוסף קובץ',

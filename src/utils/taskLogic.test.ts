@@ -7,6 +7,7 @@ import {
   addTodoToTask,
   addUpdateToTask,
   annotatePhotoInTask,
+  buildAttachmentFolderTreeOptions,
   calculateTaskProgress,
   classifyFileCategory,
   collectTaskArchivedFiles,
@@ -24,8 +25,11 @@ import {
   editAttachmentInTask,
   editTodoInTask,
   editUpdateInTask,
+  ensureCompletedTaskFilesSubfolder,
   filterTasksForPdfExport,
   formatFileSize,
+  getAttachmentFolderDescendantIds,
+  getAttachmentFolderPath,
   getTaskCalendarDatesInRange,
   isRecurringTask,
   moveAttachmentToFolderInTask,
@@ -1056,7 +1060,13 @@ test('Recurring tasks compute next due dates (daily, weekly, monthly, yearly, cu
   assert.equal(archived.updates.length, 1);
   assert.equal(archived.attachments.length, 1);
   assert.equal(archived.attachments[0].folderId, 'af-1');
-  assert.equal(archived.attachmentFolders?.length, 1);
+  // Automatically creates a dated completed archive folder wrapping existing cycle folders
+  assert.equal(archived.attachmentFolders?.length, 2);
+  const autoCycleFolder = archived.attachmentFolders!.find((f) => f.isCompletedArchiveFolder);
+  assert.ok(autoCycleFolder);
+  assert.equal(autoCycleFolder!.name, 'Weekly Safety Audit - 2026-11-15');
+  const nestedCustomFolder = archived.attachmentFolders!.find((f) => f.id === 'af-1');
+  assert.equal(nestedCustomFolder?.parentFolderId, autoCycleFolder!.id);
 
   // Also test batchUpdateTasks marking a custom-months recurring task completed archives & advances in place
   const customMonthsTask = makeMockTask({
@@ -2328,6 +2338,154 @@ test('filterTasksForPdfExport and buildTaskPdfReportLines honor section toggles,
   assert.equal(customText.includes('pump-manual.pdf'), false);
   assert.equal(customText.includes('Cycle 1 check'), false);
   assert.equal(customText.includes('Cycle 2 check'), true);
+});
+
+test('nested task sub-folders, automatic completed-task subfolders (<Task Name> - <Date>), and sorting workspace files by task work cleanly', () => {
+  // 1. Nested sub-folders creation, path resolution, descendant lookup, duplication, and safe deletion
+  let task = makeMockTask({
+    id: 'tsk-sub-1',
+    title: 'Electrical Panel Upgrade',
+    status: 'in_progress',
+    todos: [],
+    attachments: [
+      {
+        id: 'att-root-1',
+        name: 'panel-photo.jpg',
+        type: 'photo',
+        mimeType: 'image/jpeg',
+        sizeBytes: 4000,
+        url: 'data:image/jpeg;base64,AAAA',
+        addedAt: '2026-12-19T08:00:00Z',
+      },
+      {
+        id: 'att-sub-1',
+        name: 'permit-signed.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 2500,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        addedAt: '2026-12-19T08:05:00Z',
+      },
+    ],
+  });
+
+  const r1 = createAttachmentFolderInTask(task, 'Compliance', '2026-12-19T08:01:00Z');
+  task = r1.task;
+  const parentId = r1.createdFolder!.id;
+
+  const r2 = createAttachmentFolderInTask(task, 'City Permits', '2026-12-19T08:02:00Z', parentId);
+  task = r2.task;
+  const childId = r2.createdFolder!.id;
+  assert.equal(r2.createdFolder!.parentFolderId, parentId);
+
+  task = moveAttachmentToFolderInTask(task, 'att-sub-1', childId, '2026-12-19T08:03:00Z');
+  assert.equal(getAttachmentFolderPath(task.attachmentFolders, childId), 'Compliance / City Permits');
+
+  const descendants = getAttachmentFolderDescendantIds(task.attachmentFolders, parentId);
+  assert.equal(descendants.has(parentId), true);
+  assert.equal(descendants.has(childId), true);
+
+  const treeOptions = buildAttachmentFolderTreeOptions(task.attachmentFolders);
+  assert.equal(treeOptions.length, 2);
+  assert.equal(treeOptions[0].depth, 0);
+  assert.equal(treeOptions[0].fullPath, 'Compliance');
+  assert.equal(treeOptions[1].depth, 1);
+  assert.equal(treeOptions[1].fullPath, 'Compliance / City Permits');
+
+  // 2. Completing task automatically creates "<Task Name> - <YYYY-MM-DD>" subfolder and moves unfiled files into it
+  const wsBefore: WorkspaceState = {
+    folders: [{ id: 'fld-1', name: 'Main', createdAt: '2026-12-01T00:00:00Z' }],
+    projects: [
+      { id: 'prj-1', folderId: 'fld-1', name: 'Operations', description: '', createdAt: '2026-12-01T00:00:00Z' },
+    ],
+    tasks: [task],
+  };
+
+  const doneRes = toggleTaskDone(wsBefore, 'tsk-sub-1', '2026-12-19T12:00:00Z');
+  const completedTask = doneRes.toggledTask!;
+  assert.equal(completedTask.status, 'completed');
+  const autoFolder = completedTask.attachmentFolders?.find((f) => f.isCompletedArchiveFolder);
+  assert.ok(autoFolder);
+  assert.equal(autoFolder!.name, 'Electrical Panel Upgrade - 2026-12-19');
+  // Unfiled root attachment moved into the auto-created completed subfolder; already-filed sub-folder file stayed intact
+  assert.equal(
+    completedTask.attachments.find((a) => a.id === 'att-root-1')?.folderId,
+    autoFolder!.id
+  );
+  assert.equal(
+    completedTask.attachments.find((a) => a.id === 'att-sub-1')?.folderId,
+    childId
+  );
+
+  // Calling ensureCompletedTaskFilesSubfolder again on the same date reuses the existing subfolder (no duplicate)
+  const idempotent = ensureCompletedTaskFilesSubfolder(completedTask, '2026-12-19T12:30:00Z');
+  assert.equal(idempotent.folder.id, autoFolder!.id);
+  assert.equal(
+    idempotent.task.attachmentFolders?.filter((f) => f.isCompletedArchiveFolder).length,
+    1
+  );
+
+  // 3. Duplicating preserves nested parentFolderId links with remapped IDs
+  const dupRes = duplicateTask(doneRes.state, 'tsk-sub-1', undefined, '2026-12-19T13:00:00Z');
+  const dupTask = dupRes.duplicatedTask!;
+  const dupParent = dupTask.attachmentFolders!.find((f) => f.name === 'Compliance')!;
+  const dupChild = dupTask.attachmentFolders!.find((f) => f.name === 'City Permits')!;
+  assert.equal(dupChild.parentFolderId, dupParent.id);
+  assert.notEqual(dupParent.id, parentId);
+
+  // 4. Deleting a parent folder safely promotes child sub-folders to root
+  const afterDeleteParent = deleteAttachmentFolderInTask(completedTask, parentId, '2026-12-19T14:00:00Z');
+  const promotedChild = afterDeleteParent.attachmentFolders!.find((f) => f.id === childId);
+  assert.ok(promotedChild);
+  assert.equal(promotedChild!.parentFolderId, undefined);
+
+  // 5. Workspace Files Library indexes fullPath, parentFolderId, isCompletedArchiveFolder, and sorts by task
+  const taskB = makeMockTask({
+    id: 'tsk-alpha',
+    folderId: 'fld-1',
+    projectId: 'prj-1',
+    project: 'Operations',
+    title: 'Alpha Boiler Check',
+    attachments: [
+      {
+        id: 'att-alpha-1',
+        name: 'boiler.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 1500,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        addedAt: '2026-12-18T09:00:00Z',
+      },
+    ],
+  });
+
+  const library = collectWorkspaceFilesAndFolders(
+    [completedTask, taskB],
+    wsBefore.projects,
+    'en'
+  );
+  const subFolderEntry = library.folders.find((f) => f.name === 'City Permits');
+  assert.ok(subFolderEntry);
+  assert.equal(subFolderEntry!.fullPath, 'Compliance / City Permits');
+  assert.equal(subFolderEntry!.parentFolderId, `tsk-sub-1:${parentId}`);
+
+  const autoFolderEntry = library.folders.find((f) => f.isCompletedArchiveFolder);
+  assert.ok(autoFolderEntry);
+  assert.equal(autoFolderEntry!.name, 'Electrical Panel Upgrade - 2026-12-19');
+
+  const sortedByTaskAsc = sortWorkspaceFiles(library.files, 'task', 'asc');
+  assert.equal(sortedByTaskAsc[0].taskTitle, 'Alpha Boiler Check');
+  assert.equal(
+    sortedByTaskAsc[sortedByTaskAsc.length - 1].taskTitle,
+    'Electrical Panel Upgrade'
+  );
+
+  const sortedByTaskDesc = sortWorkspaceFiles(library.files, 'task', 'desc');
+  assert.equal(sortedByTaskDesc[0].taskTitle, 'Electrical Panel Upgrade');
+  assert.equal(
+    sortedByTaskDesc[sortedByTaskDesc.length - 1].taskTitle,
+    'Alpha Boiler Check'
+  );
 });
 
 

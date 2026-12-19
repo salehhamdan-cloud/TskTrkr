@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Calendar,
+  CornerDownRight,
   Download,
   ExternalLink,
   Eye,
@@ -10,6 +11,7 @@ import {
   FileText,
   Film,
   Folder,
+  FolderCheck,
   FolderOpen,
   History,
   Image as ImageIcon,
@@ -45,8 +47,26 @@ interface FilesLibraryViewProps {
   onSelectNode: (node: SelectedSidebarNode) => void;
 }
 
-type OrganizeMode = 'name' | 'date' | 'type' | 'folders';
+type OrganizeMode = 'folders' | 'task' | 'name' | 'date' | 'type';
 type SourceFilter = 'all' | 'active' | 'archived';
+
+function getWorkspaceFolderDescendantIds(
+  folders: Array<{ id: string; parentFolderId?: string }>,
+  rootFolderId: string
+): Set<string> {
+  const ids = new Set<string>([rootFolderId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const fld of folders) {
+      if (fld.parentFolderId && ids.has(fld.parentFolderId) && !ids.has(fld.id)) {
+        ids.add(fld.id);
+        changed = true;
+      }
+    }
+  }
+  return ids;
+}
 
 export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
   tasks,
@@ -56,9 +76,10 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
   onSelectNode,
 }) => {
   const [organizeBy, setOrganizeBy] = useState<OrganizeMode>('folders');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | WorkspaceFileCategory>('all');
+  const [selectedTaskId, setSelectedTaskId] = useState<string>('all');
   const [selectedFolderKey, setSelectedFolderKey] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
@@ -68,6 +89,40 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
     () => collectWorkspaceFilesAndFolders(tasks, projects, lang),
     [tasks, projects, lang]
   );
+
+  // Build unique task filter options for all tasks that own files or folders
+  const taskFilterOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; title: string; projectName: string; fileCount: number }
+    >();
+    for (const f of allFiles) {
+      const existing = map.get(f.taskId);
+      if (existing) {
+        existing.fileCount += 1;
+      } else {
+        map.set(f.taskId, {
+          id: f.taskId,
+          title: f.taskTitle,
+          projectName: f.projectName,
+          fileCount: 1,
+        });
+      }
+    }
+    for (const fld of allFolders) {
+      if (!map.has(fld.taskId)) {
+        map.set(fld.taskId, {
+          id: fld.taskId,
+          title: fld.taskTitle,
+          projectName: fld.projectName,
+          fileCount: 0,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.title.localeCompare(b.title)
+    );
+  }, [allFiles, allFolders]);
 
   const getCategoryLabel = (cat: WorkspaceFileCategory): string => {
     switch (cat) {
@@ -106,9 +161,11 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
     return allFolders
       .filter((fld) => {
         if (sourceFilter !== 'all' && fld.source !== sourceFilter) return false;
+        if (selectedTaskId !== 'all' && fld.taskId !== selectedTaskId) return false;
         if (q) {
           return (
             fld.name.toLowerCase().includes(q) ||
+            fld.fullPath.toLowerCase().includes(q) ||
             fld.taskTitle.toLowerCase().includes(q) ||
             fld.projectName.toLowerCase().includes(q)
           );
@@ -124,19 +181,35 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
             mult
           );
         }
-        return a.name.localeCompare(b.name) * mult;
+        if (organizeBy === 'task') {
+          const tCmp = a.taskTitle.localeCompare(b.taskTitle);
+          if (tCmp !== 0) return tCmp * mult;
+        }
+        return a.fullPath.localeCompare(b.fullPath) * mult;
       });
-  }, [allFolders, sourceFilter, searchQuery, organizeBy, sortDirection]);
+  }, [allFolders, sourceFilter, selectedTaskId, searchQuery, organizeBy, sortDirection]);
+
+  const selectedFolderDescendantIds = useMemo(() => {
+    if (selectedFolderKey === 'all' || selectedFolderKey === 'unfiled') {
+      return null;
+    }
+    return getWorkspaceFolderDescendantIds(allFolders, selectedFolderKey);
+  }, [allFolders, selectedFolderKey]);
 
   const filteredFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = allFiles.filter((entry) => {
       if (sourceFilter !== 'all' && entry.source !== sourceFilter) return false;
+      if (selectedTaskId !== 'all' && entry.taskId !== selectedTaskId) return false;
       if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
       if (selectedFolderKey !== 'all') {
         if (selectedFolderKey === 'unfiled') {
           if (entry.folderId) return false;
-        } else if (entry.folderId !== selectedFolderKey) {
+        } else if (
+          !entry.folderId ||
+          !selectedFolderDescendantIds ||
+          !selectedFolderDescendantIds.has(entry.folderId)
+        ) {
           return false;
         }
       }
@@ -145,6 +218,7 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
           entry.attachment.name.toLowerCase().includes(q) ||
           (entry.attachment.caption || '').toLowerCase().includes(q) ||
           (entry.folderName || '').toLowerCase().includes(q) ||
+          (entry.folderPath || '').toLowerCase().includes(q) ||
           entry.taskTitle.toLowerCase().includes(q) ||
           entry.projectName.toLowerCase().includes(q)
         );
@@ -152,18 +226,22 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
       return true;
     });
 
-    const sortKey: 'name' | 'date' | 'type' =
+    const sortKey: 'name' | 'date' | 'type' | 'task' =
       organizeBy === 'name'
         ? 'name'
-        : organizeBy === 'type'
-          ? 'type'
-          : 'date';
+        : organizeBy === 'task'
+          ? 'task'
+          : organizeBy === 'type'
+            ? 'type'
+            : 'date';
     return sortWorkspaceFiles(list, sortKey, sortDirection);
   }, [
     allFiles,
     sourceFilter,
+    selectedTaskId,
     categoryFilter,
     selectedFolderKey,
+    selectedFolderDescendantIds,
     searchQuery,
     organizeBy,
     sortDirection,
@@ -177,6 +255,8 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
         title: string;
         subtitle?: string;
         taskId?: string;
+        isMainTaskFolder?: boolean;
+        subfolders?: typeof filteredFolders;
         items: WorkspaceFileEntry[];
       }
     >();
@@ -191,6 +271,57 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
           items: filteredFiles,
         },
       ];
+    }
+
+    if (organizeBy === 'task') {
+      const taskBuckets = new Map<
+        string,
+        {
+          taskId: string;
+          taskTitle: string;
+          projectName: string;
+          items: WorkspaceFileEntry[];
+        }
+      >();
+
+      for (const entry of filteredFiles) {
+        const existing = taskBuckets.get(entry.taskId);
+        if (existing) {
+          existing.items.push(entry);
+        } else {
+          taskBuckets.set(entry.taskId, {
+            taskId: entry.taskId,
+            taskTitle: entry.taskTitle,
+            projectName: entry.projectName,
+            items: [entry],
+          });
+        }
+      }
+
+      const mult = sortDirection === 'asc' ? 1 : -1;
+      return Array.from(taskBuckets.values())
+        .sort((a, b) => a.taskTitle.localeCompare(b.taskTitle) * mult)
+        .map((bucket) => {
+          const taskSubfolders = filteredFolders.filter(
+            (fld) => fld.taskId === bucket.taskId
+          );
+          return {
+            key: `task:${bucket.taskId}`,
+            title: bucket.taskTitle,
+            subtitle: [
+              bucket.projectName,
+              taskSubfolders.length > 0
+                ? `${taskSubfolders.length} ${t.subfoldersCountLabel}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            taskId: bucket.taskId,
+            isMainTaskFolder: true,
+            subfolders: taskSubfolders,
+            items: bucket.items,
+          };
+        });
     }
 
     if (organizeBy === 'date') {
@@ -233,29 +364,57 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
       return Array.from(groups.values());
     }
 
-    // organizeBy === 'folders'
+    // organizeBy === 'folders' -> Main Folder of each Task containing its Sub-Folders & files
+    const taskIds = new Set<string>();
     for (const fld of filteredFolders) {
-      if (selectedFolderKey !== 'all' && selectedFolderKey !== fld.id) continue;
-      const items = filteredFiles.filter((f) => f.folderId === fld.id);
-      if (items.length === 0 && categoryFilter !== 'all') continue;
-      groups.set(fld.id, {
-        key: fld.id,
-        title: fld.name,
-        subtitle: [fld.projectName, fld.taskTitle].filter(Boolean).join(' · '),
-        taskId: fld.taskId,
-        items,
-      });
+      if (selectedFolderKey !== 'all') {
+        if (
+          selectedFolderDescendantIds &&
+          !selectedFolderDescendantIds.has(fld.id)
+        ) {
+          continue;
+        }
+      }
+      taskIds.add(fld.taskId);
+    }
+    for (const f of filteredFiles) {
+      taskIds.add(f.taskId);
     }
 
-    const unfiledItems = filteredFiles.filter((f) => !f.folderId);
-    if (
-      unfiledItems.length > 0 &&
-      (selectedFolderKey === 'all' || selectedFolderKey === 'unfiled')
-    ) {
-      groups.set('unfiled', {
-        key: 'unfiled',
-        title: t.fileFoldersUnfiledLabel,
-        items: unfiledItems,
+    const mult = sortDirection === 'asc' ? 1 : -1;
+    const taskEntries = Array.from(taskIds).map((tid) => {
+      const taskSubs = filteredFolders.filter((fld) => fld.taskId === tid);
+      const taskFiles = filteredFiles.filter((f) => f.taskId === tid);
+      const sample = taskFiles[0] || taskSubs[0];
+      return {
+        taskId: tid,
+        taskTitle: sample?.taskTitle || '',
+        projectName: sample?.projectName || '',
+        subfolders: taskSubs,
+        items: taskFiles,
+      };
+    });
+
+    taskEntries.sort((a, b) => a.taskTitle.localeCompare(b.taskTitle) * mult);
+
+    for (const entry of taskEntries) {
+      if (entry.items.length === 0 && entry.subfolders.length === 0) continue;
+      groups.set(`main:${entry.taskId}`, {
+        key: `main:${entry.taskId}`,
+        title: entry.taskTitle,
+        subtitle: [
+          t.filesMainTaskFolderBadge,
+          entry.projectName || null,
+          entry.subfolders.length > 0
+            ? `${entry.subfolders.length} ${t.subfoldersCountLabel}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        taskId: entry.taskId,
+        isMainTaskFolder: true,
+        subfolders: entry.subfolders,
+        items: entry.items,
       });
     }
 
@@ -266,7 +425,7 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
     filteredFiles,
     filteredFolders,
     selectedFolderKey,
-    categoryFilter,
+    selectedFolderDescendantIds,
     lang,
     t,
   ]);
@@ -282,7 +441,9 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
 
   const handleOrganizeSelect = (mode: OrganizeMode) => {
     setOrganizeBy(mode);
-    setSortDirection(mode === 'name' || mode === 'folders' ? 'asc' : 'desc');
+    setSortDirection(
+      mode === 'name' || mode === 'folders' || mode === 'task' ? 'asc' : 'desc'
+    );
   };
 
   const activeCount = allFiles.filter((f) => f.source === 'active').length;
@@ -319,10 +480,11 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
               {t.filesOrganizeByLabel}:
             </span>
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
               {(
                 [
                   { id: 'folders', label: t.filesOrganizeByFolders },
+                  { id: 'task', label: t.filesOrganizeByTask },
                   { id: 'name', label: t.filesOrganizeByName },
                   { id: 'date', label: t.filesOrganizeByDate },
                   { id: 'type', label: t.filesOrganizeByType },
@@ -445,6 +607,29 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
               ))}
             </div>
 
+            {/* Filter by Task Selector */}
+            {taskFilterOptions.length > 0 && (
+              <select
+                data-testid="files-task-select"
+                value={selectedTaskId}
+                onChange={(e) => {
+                  setSelectedTaskId(e.target.value);
+                  setSelectedFolderKey('all');
+                }}
+                aria-label={t.filesFilterByTaskLabel}
+                className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 max-w-[220px]"
+              >
+                <option value="all">
+                  {t.filesFilterAllTasks} ({taskFilterOptions.length})
+                </option>
+                {taskFilterOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.title} ({opt.fileCount})
+                  </option>
+                ))}
+              </select>
+            )}
+
             {/* File Type Selector */}
             <select
               data-testid="files-category-select"
@@ -488,6 +673,7 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {filteredFolders.map((fld) => {
               const isSelected = selectedFolderKey === fld.id;
+              const isCompletedArchive = Boolean(fld.isCompletedArchiveFolder);
               return (
                 <div
                   key={fld.id}
@@ -505,18 +691,29 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                     }
                     className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
                   >
-                    {isSelected ? (
+                    {fld.parentFolderId && (
+                      <CornerDownRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:-scale-x-100" />
+                    )}
+                    {isCompletedArchive ? (
+                      <FolderCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : isSelected ? (
                       <FolderOpen className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     ) : (
                       <Folder className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {fld.name}
+                      <div
+                        title={fld.fullPath}
+                        className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate"
+                      >
+                        {fld.fullPath}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {fld.taskTitle}
-                        {fld.source === 'archived' ? ` · ${t.filesSourceArchived}` : ''}
+                        {isCompletedArchive ? ` · ${t.completedAutoFolderTag}` : ''}
+                        {fld.source === 'archived' && !isCompletedArchive
+                          ? ` · ${t.filesSourceArchived}`
+                          : ''}
                       </div>
                     </div>
                   </button>
@@ -544,7 +741,7 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
       )}
 
       {/* Organized Files Sections */}
-      {filteredFiles.length === 0 ? (
+      {filteredFiles.length === 0 && groupedSections.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center space-y-2">
           <FolderOpen className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto" />
           <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
@@ -561,8 +758,8 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
               {/* Section Header */}
               <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex items-center gap-2">
-                  {organizeBy === 'folders' && group.key !== 'unfiled' && (
-                    <Folder className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
+                  {(organizeBy === 'folders' || organizeBy === 'task') && (
+                    <FolderOpen className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0" />
                   )}
                   {organizeBy === 'date' && (
                     <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
@@ -595,6 +792,53 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Nested Sub-Folders inside the Task's Main Folder */}
+              {group.isMainTaskFolder &&
+                group.subfolders &&
+                group.subfolders.length > 0 && (
+                  <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 me-1">
+                      {t.filesSubfoldersLabel}:
+                    </span>
+                    {group.subfolders.map((sub) => {
+                      const isSubActive = selectedFolderKey === sub.id;
+                      const isCompletedSub = Boolean(sub.isCompletedArchiveFolder);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedFolderKey(isSubActive ? 'all' : sub.id)
+                          }
+                          title={sub.fullPath}
+                          className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            isSubActive
+                              ? isCompletedSub
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-indigo-600 text-white'
+                              : isCompletedSub
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/80'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-600'
+                          }`}
+                        >
+                          {sub.parentFolderId && (
+                            <CornerDownRight className="w-3 h-3 shrink-0 opacity-65 rtl:-scale-x-100" />
+                          )}
+                          {isCompletedSub ? (
+                            <FolderCheck className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Folder className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                          )}
+                          <span className="max-w-[200px] truncate">{sub.fullPath}</span>
+                          <span className="font-mono text-[10px] opacity-80">
+                            ({sub.fileCount})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
               {group.items.length === 0 ? (
                 <div className="px-4 py-6 text-center text-xs text-slate-400">
@@ -634,11 +878,14 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                             <span className="truncate max-w-[180px]">
                               {entry.taskTitle}
                             </span>
-                            {entry.folderName && (
+                            {(entry.folderPath || entry.folderName) && (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="text-indigo-600 dark:text-indigo-400 truncate max-w-[140px]">
-                                  {entry.folderName}
+                                <span
+                                  title={entry.folderPath || entry.folderName}
+                                  className="text-indigo-600 dark:text-indigo-400 truncate max-w-[200px]"
+                                >
+                                  {entry.folderPath || entry.folderName}
                                 </span>
                               </>
                             )}
@@ -734,9 +981,14 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                         <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                           {entry.attachment.name}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <div
+                          title={entry.folderPath || entry.folderName || entry.taskTitle}
+                          className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                        >
                           {entry.taskTitle}
-                          {entry.folderName ? ` · ${entry.folderName}` : ''}
+                          {entry.folderPath || entry.folderName
+                            ? ` · ${entry.folderPath || entry.folderName}`
+                            : ''}
                         </div>
                         <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 font-mono tabular-nums">
                           <span>
@@ -807,10 +1059,10 @@ export const FilesLibraryView: React.FC<FilesLibraryViewProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     <span>{previewEntry.taskTitle}</span>
-                    {previewEntry.folderName && (
+                    {(previewEntry.folderPath || previewEntry.folderName) && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>{previewEntry.folderName}</span>
+                        <span>{previewEntry.folderPath || previewEntry.folderName}</span>
                       </>
                     )}
                     {previewEntry.source === 'archived' &&

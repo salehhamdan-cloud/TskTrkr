@@ -56,6 +56,8 @@ export interface ProjectGroupItem {
 export interface TaskAttachmentFolder {
   id: string;
   name: string;
+  parentFolderId?: string;
+  isCompletedArchiveFolder?: boolean;
   createdAt: string;
 }
 
@@ -314,6 +316,7 @@ export interface TaskArchivedFileEntry {
   dueDate: string;
   completedAt: string;
   folderName?: string;
+  folderPath?: string;
 }
 
 export interface WorkspaceFileEntry {
@@ -329,6 +332,7 @@ export interface WorkspaceFileEntry {
   projectName: string;
   folderId?: string;
   folderName?: string;
+  folderPath?: string;
   renewalCycleNumber?: number;
   renewalDueDate?: string;
   renewalCompletedAt?: string;
@@ -338,7 +342,9 @@ export interface WorkspaceFileEntry {
 export interface WorkspaceTaskFolderEntry {
   id: string;
   folderId: string;
+  parentFolderId?: string;
   name: string;
+  fullPath: string;
   createdAt: string;
   taskId: string;
   taskTitle: string;
@@ -347,5 +353,6 @@ export interface WorkspaceTaskFolderEntry {
   fileCount: number;
   latestFileAt: string;
   source: 'active' | 'archived';
+  isCompletedArchiveFolder?: boolean;
 }
 

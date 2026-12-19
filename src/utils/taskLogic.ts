@@ -289,13 +289,17 @@ export function toggleTaskDone(
           }))
         : target.todos;
 
-    const updatedTask: TaskItem = {
+    const completedBase: TaskItem = {
       ...target,
       status: 'completed',
       manualProgress: 100,
       todos: updatedTodos,
       updatedAt: nowIso,
     };
+    const updatedTask = ensureCompletedTaskFilesSubfolder(
+      completedBase,
+      nowIso
+    ).task;
 
     return {
       state: {
@@ -615,14 +619,19 @@ export function toggleTodoInTask(
     status: task.status,
     simpleCompletion: task.simpleCompletion,
   });
-  return {
+  const nextStatus = task.simpleCompletion
+    ? task.status
+    : deriveTaskStatus(task.status, nextProgress);
+  const baseUpdated: TaskItem = {
     ...task,
     todos: updatedTodos,
-    status: task.simpleCompletion
-      ? task.status
-      : deriveTaskStatus(task.status, nextProgress),
+    status: nextStatus,
     updatedAt: nowIso,
   };
+  if (task.status !== 'completed' && nextStatus === 'completed') {
+    return ensureCompletedTaskFilesSubfolder(baseUpdated, nowIso).task;
+  }
+  return baseUpdated;
 }
 
 /**
@@ -704,14 +713,19 @@ export function toggleSubTodoInTask(
     simpleCompletion: task.simpleCompletion,
   });
 
-  return {
+  const nextStatus = task.simpleCompletion
+    ? task.status
+    : deriveTaskStatus(task.status, nextProgress);
+  const baseUpdated: TaskItem = {
     ...task,
     todos: updatedTodos,
-    status: task.simpleCompletion
-      ? task.status
-      : deriveTaskStatus(task.status, nextProgress),
+    status: nextStatus,
     updatedAt: nowIso,
   };
+  if (task.status !== 'completed' && nextStatus === 'completed') {
+    return ensureCompletedTaskFilesSubfolder(baseUpdated, nowIso).task;
+  }
+  return baseUpdated;
 }
 
 /**
@@ -976,19 +990,170 @@ export function editAttachmentInTask(
 }
 
 /**
- * Creates a file/photo folder inside a task's attachments directory.
+ * Resolves the full hierarchical path ("Parent / Child") for a task attachment folder.
+ */
+export function getAttachmentFolderPath(
+  folders: TaskAttachmentFolder[] | undefined,
+  folderId?: string
+): string | undefined {
+  if (!folderId || !folders || folders.length === 0) return undefined;
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const parts: string[] = [];
+  const visited = new Set<string>();
+  let currentId: string | undefined = folderId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const fld = byId.get(currentId);
+    if (!fld) break;
+    parts.unshift(fld.name);
+    currentId = fld.parentFolderId;
+  }
+  return parts.length > 0 ? parts.join(' / ') : undefined;
+}
+
+/**
+ * Returns the set containing `folderId` plus all nested sub-folder IDs under it.
+ */
+export function getAttachmentFolderDescendantIds(
+  folders: TaskAttachmentFolder[] | undefined,
+  folderId: string
+): Set<string> {
+  const result = new Set<string>([folderId]);
+  if (!folders || folders.length === 0) return result;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const fld of folders) {
+      if (fld.parentFolderId && result.has(fld.parentFolderId) && !result.has(fld.id)) {
+        result.add(fld.id);
+        added = true;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Flattens a task's folders and sub-folders in hierarchical parent-before-child tree order.
+ */
+export function buildAttachmentFolderTreeOptions(
+  folders: TaskAttachmentFolder[] | undefined
+): Array<{ folder: TaskAttachmentFolder; depth: number; fullPath: string }> {
+  if (!folders || folders.length === 0) return [];
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const childrenByParent = new Map<string, TaskAttachmentFolder[]>();
+
+  for (const fld of folders) {
+    const validParent =
+      fld.parentFolderId && fld.parentFolderId !== fld.id && byId.has(fld.parentFolderId)
+        ? fld.parentFolderId
+        : '__root__';
+    const list = childrenByParent.get(validParent) || [];
+    list.push(fld);
+    childrenByParent.set(validParent, list);
+  }
+
+  const ordered: Array<{ folder: TaskAttachmentFolder; depth: number; fullPath: string }> = [];
+  const visited = new Set<string>();
+
+  const walk = (parentKey: string, depth: number, prefix: string) => {
+    const children = childrenByParent.get(parentKey) || [];
+    for (const child of children) {
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
+      const fullPath = prefix ? `${prefix} / ${child.name}` : child.name;
+      ordered.push({ folder: child, depth, fullPath });
+      walk(child.id, depth + 1, fullPath);
+    }
+  };
+
+  walk('__root__', 0, '');
+
+  // Fallback for any disconnected/cyclic nodes
+  for (const fld of folders) {
+    if (!visited.has(fld.id)) {
+      ordered.push({ folder: fld, depth: 0, fullPath: fld.name });
+    }
+  }
+
+  return ordered;
+}
+
+/**
+ * Automatically creates (or reuses) a dated completed-task sub-folder named
+ * "<Task Name> - <YYYY-MM-DD>" inside the task's main directory and files any
+ * unfiled attachments into it.
+ */
+export function ensureCompletedTaskFilesSubfolder(
+  task: TaskItem,
+  nowIso = new Date().toISOString(),
+  options?: {
+    resolvedTitle?: string;
+    dateStr?: string;
+  }
+): { task: TaskItem; folder: TaskAttachmentFolder } {
+  const existingFolders = task.attachmentFolders || [];
+  const validFolderIds = new Set(existingFolders.map((f) => f.id));
+  const titleBase = (options?.resolvedTitle || task.title || 'Task').trim() || 'Task';
+  const rawDate = (options?.dateStr || nowIso.slice(0, 10)).trim();
+  const datePart = rawDate.slice(0, 10) || nowIso.slice(0, 10);
+  const folderName = `${titleBase} - ${datePart}`;
+
+  const existingAutoFolder = existingFolders.find(
+    (f) =>
+      f.isCompletedArchiveFolder &&
+      f.name.trim().toLowerCase() === folderName.toLowerCase()
+  );
+
+  const targetFolder: TaskAttachmentFolder = existingAutoFolder || {
+    id: `afld-done-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: folderName,
+    isCompletedArchiveFolder: true,
+    createdAt: nowIso,
+  };
+
+  const nextFolders = existingAutoFolder
+    ? existingFolders
+    : [...existingFolders, targetFolder];
+
+  const nextAttachments = task.attachments.map((att) =>
+    !att.folderId || !validFolderIds.has(att.folderId)
+      ? { ...att, folderId: targetFolder.id }
+      : att
+  );
+
+  return {
+    task: {
+      ...task,
+      attachmentFolders: nextFolders,
+      attachments: nextAttachments,
+      updatedAt: nowIso,
+    },
+    folder: targetFolder,
+  };
+}
+
+/**
+ * Creates a file/photo folder (or nested sub-folder when `parentFolderId` is provided)
+ * inside a task's attachments directory.
  */
 export function createAttachmentFolderInTask(
   task: TaskItem,
   name: string,
-  nowIso = new Date().toISOString()
+  nowIso = new Date().toISOString(),
+  parentFolderId?: string | null
 ): { task: TaskItem; createdFolder?: TaskAttachmentFolder } {
   const trimmed = name.trim();
   if (!trimmed) return { task };
   const existing = task.attachmentFolders || [];
+  const normalizedParent =
+    parentFolderId && existing.some((f) => f.id === parentFolderId)
+      ? parentFolderId
+      : undefined;
   const createdFolder: TaskAttachmentFolder = {
     id: `afld-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: trimmed,
+    parentFolderId: normalizedParent,
     createdAt: nowIso,
   };
   return {
@@ -1024,7 +1189,8 @@ export function renameAttachmentFolderInTask(
 }
 
 /**
- * Deletes a file/photo folder inside a task and moves its files safely back to root (unfiled).
+ * Deletes a file/photo folder inside a task and safely promotes its child sub-folders
+ * and files to the deleted folder's parent (or task root).
  */
 export function deleteAttachmentFolderInTask(
   task: TaskItem,
@@ -1032,12 +1198,20 @@ export function deleteAttachmentFolderInTask(
   nowIso = new Date().toISOString()
 ): TaskItem {
   const existing = task.attachmentFolders || [];
-  if (!existing.some((f) => f.id === folderId)) return task;
+  const target = existing.find((f) => f.id === folderId);
+  if (!target) return task;
+  const fallbackParentId = target.parentFolderId;
   return {
     ...task,
-    attachmentFolders: existing.filter((f) => f.id !== folderId),
+    attachmentFolders: existing
+      .filter((f) => f.id !== folderId)
+      .map((f) =>
+        f.parentFolderId === folderId
+          ? { ...f, parentFolderId: fallbackParentId }
+          : f
+      ),
     attachments: task.attachments.map((att) =>
-      att.folderId === folderId ? { ...att, folderId: undefined } : att
+      att.folderId === folderId ? { ...att, folderId: fallbackParentId } : att
     ),
     updatedAt: nowIso,
   };
@@ -2443,6 +2617,31 @@ export function completeAndSpawnRecurringTask(
 
     if (nextDueDate) {
       const existingHistory = target.renewalHistory || [];
+      const cycleDate = (target.dueDate || nowIso.slice(0, 10)).slice(0, 10);
+      const completedCycleFolderName = `${(target.title || 'Task').trim()} - ${cycleDate}`;
+      const existingCycleFolders = (target.attachmentFolders || []).map((f) => ({ ...f }));
+      const validCycleFolderIds = new Set(existingCycleFolders.map((f) => f.id));
+      const completedCycleFolder: TaskAttachmentFolder = {
+        id: `afld-done-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: completedCycleFolderName,
+        isCompletedArchiveFolder: true,
+        createdAt: nowIso,
+      };
+      // Nest any top-level custom folders of this completed cycle inside the dated archive subfolder
+      const archivedCycleFolders: TaskAttachmentFolder[] = [
+        completedCycleFolder,
+        ...existingCycleFolders.map((f) =>
+          !f.parentFolderId || !validCycleFolderIds.has(f.parentFolderId)
+            ? { ...f, parentFolderId: completedCycleFolder.id }
+            : f
+        ),
+      ];
+      const archivedCycleAttachments: TaskAttachment[] = target.attachments.map((att) =>
+        !att.folderId || !validCycleFolderIds.has(att.folderId)
+          ? { ...att, folderId: completedCycleFolder.id }
+          : { ...att }
+      );
+
       const archivedCycle: TaskRenewalArchive = {
         id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         cycleNumber: existingHistory.length + 1,
@@ -2461,10 +2660,8 @@ export function completeAndSpawnRecurringTask(
           ...upd,
           photos: upd.photos ? upd.photos.map((p) => ({ ...p })) : undefined,
         })),
-        attachments: target.attachments.map((att) => ({ ...att })),
-        attachmentFolders: target.attachmentFolders
-          ? target.attachmentFolders.map((f) => ({ ...f }))
-          : undefined,
+        attachments: archivedCycleAttachments,
+        attachmentFolders: archivedCycleFolders,
       };
 
       const freshTodos: TodoItem[] = target.todos.map((td, idx) => {
@@ -2496,9 +2693,11 @@ export function completeAndSpawnRecurringTask(
         todos: freshTodos,
         updates: [],
         attachments: [],
-        // Preserve folder directory structure for the new cycle
+        // Preserve user folder directory structure for the new cycle (excluding prior auto-archive folders)
         attachmentFolders: target.attachmentFolders
-          ? target.attachmentFolders.map((f) => ({ ...f }))
+          ? target.attachmentFolders
+              .filter((f) => !f.isCompletedArchiveFolder)
+              .map((f) => ({ ...f }))
           : undefined,
         renewalHistory: [archivedCycle, ...existingHistory],
         updatedAt: nowIso,
@@ -2519,13 +2718,17 @@ export function completeAndSpawnRecurringTask(
     }
   }
 
-  const completedTask: TaskItem = {
+  const completedBase: TaskItem = {
     ...target,
     status: 'completed',
     manualProgress: 100,
     todos: completedTodos,
     updatedAt: nowIso,
   };
+  const completedTask = ensureCompletedTaskFilesSubfolder(
+    completedBase,
+    nowIso
+  ).task;
 
   return {
     state: {
@@ -2827,7 +3030,7 @@ export function batchUpdateTasks(
               }))
             : task.todos;
 
-      return {
+      const nextBase: TaskItem = {
         ...task,
         status: nextStatus,
         manualProgress: nextManualProgress,
@@ -2840,6 +3043,19 @@ export function batchUpdateTasks(
         project: targetProject ? targetProject.name : task.project,
         updatedAt: nowIso,
       };
+
+      const isRecurring = Boolean(
+        task.recurrence && task.recurrence.frequency !== 'none'
+      );
+      if (
+        patch.status === 'completed' &&
+        task.status !== 'completed' &&
+        !isRecurring
+      ) {
+        return ensureCompletedTaskFilesSubfolder(nextBase, nowIso).task;
+      }
+
+      return nextBase;
     }),
   };
 
@@ -3004,7 +3220,7 @@ function cloneTaskEntity(
   }));
 
   const folderIdMap = new Map<string, string>();
-  const clonedAttachmentFolders = source.attachmentFolders
+  const rawClonedFolders = source.attachmentFolders
     ? source.attachmentFolders.map((fld, idx) => {
         const nextId = `afld-${uid()}-${idx}`;
         folderIdMap.set(fld.id, nextId);
@@ -3014,6 +3230,15 @@ function cloneTaskEntity(
           createdAt: nowIso,
         };
       })
+    : undefined;
+  const clonedAttachmentFolders = rawClonedFolders
+    ? rawClonedFolders.map((fld) => ({
+        ...fld,
+        parentFolderId:
+          fld.parentFolderId && folderIdMap.has(fld.parentFolderId)
+            ? folderIdMap.get(fld.parentFolderId)
+            : undefined,
+      }))
     : undefined;
 
   const clonedAttachments = source.attachments.map((att, idx) => {
@@ -3435,9 +3660,8 @@ export function collectTaskArchivedFiles(task: TaskItem): TaskArchivedFileEntry[
   const entries: TaskArchivedFileEntry[] = [];
 
   for (const entry of history) {
-    const folderNameById = new Map(
-      (entry.attachmentFolders || []).map((f) => [f.id, f.name])
-    );
+    const entryFolders = entry.attachmentFolders || [];
+    const folderNameById = new Map(entryFolders.map((f) => [f.id, f.name]));
 
     for (const att of entry.attachments || []) {
       entries.push({
@@ -3450,6 +3674,9 @@ export function collectTaskArchivedFiles(task: TaskItem): TaskArchivedFileEntry[
         dueDate: entry.dueDate,
         completedAt: entry.completedAt,
         folderName: att.folderId ? folderNameById.get(att.folderId) : undefined,
+        folderPath: att.folderId
+          ? getAttachmentFolderPath(entryFolders, att.folderId)
+          : undefined,
       });
     }
 
@@ -3488,8 +3715,8 @@ export function collectTaskArchivedFiles(task: TaskItem): TaskArchivedFileEntry[
 }
 
 /**
- * Aggregates every folder and file added across all tasks (both active tasks and
- * archived renewal cycles) for the workspace-wide Files & Folders Library.
+ * Aggregates every folder, sub-folder, and file added across all tasks (both active tasks
+ * and archived renewal cycles) for the workspace-wide Files & Folders Library.
  */
 export function collectWorkspaceFilesAndFolders(
   tasks: TaskItem[],
@@ -3510,9 +3737,8 @@ export function collectWorkspaceFilesAndFolders(
     const taskTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
     const projectName =
       (task.projectId && projectNameById.get(task.projectId)) || task.project || '';
-    const activeFolderMap = new Map(
-      (task.attachmentFolders || []).map((f) => [f.id, f])
-    );
+    const activeTaskFolders = task.attachmentFolders || [];
+    const activeFolderMap = new Map(activeTaskFolders.map((f) => [f.id, f]));
 
     // 1. Active task attachments
     for (const att of task.attachments || []) {
@@ -3530,6 +3756,9 @@ export function collectWorkspaceFilesAndFolders(
         projectName,
         folderId: folder ? `${task.id}:${folder.id}` : undefined,
         folderName: folder?.name,
+        folderPath: folder
+          ? getAttachmentFolderPath(activeTaskFolders, folder.id)
+          : undefined,
         addedAt: att.addedAt || task.updatedAt || task.createdAt,
       });
     }
@@ -3572,19 +3801,27 @@ export function collectWorkspaceFilesAndFolders(
       }
     }
 
-    // 4. Active task attachment folders
-    for (const fld of task.attachmentFolders || []) {
+    // 4. Active task attachment folders & nested sub-folders
+    for (const fld of activeTaskFolders) {
+      const descendantIds = getAttachmentFolderDescendantIds(activeTaskFolders, fld.id);
       const folderFiles = (task.attachments || []).filter(
-        (a) => a.folderId === fld.id
+        (a) => a.folderId && descendantIds.has(a.folderId)
       );
       const latestFileAt = folderFiles.reduce(
         (latest, a) => (a.addedAt > latest ? a.addedAt : latest),
         fld.createdAt
       );
+      const hasValidParent = Boolean(
+        fld.parentFolderId && activeFolderMap.has(fld.parentFolderId)
+      );
       folders.push({
         id: `${task.id}:${fld.id}`,
         folderId: fld.id,
+        parentFolderId: hasValidParent
+          ? `${task.id}:${fld.parentFolderId}`
+          : undefined,
         name: fld.name,
+        fullPath: getAttachmentFolderPath(activeTaskFolders, fld.id) || fld.name,
         createdAt: fld.createdAt,
         taskId: task.id,
         taskTitle,
@@ -3593,14 +3830,14 @@ export function collectWorkspaceFilesAndFolders(
         fileCount: folderFiles.length,
         latestFileAt,
         source: 'active',
+        isCompletedArchiveFolder: fld.isCompletedArchiveFolder,
       });
     }
 
     // 5. Archived renewal cycle files & folders
     for (const entry of task.renewalHistory || []) {
-      const archivedFolderMap = new Map(
-        (entry.attachmentFolders || []).map((f) => [f.id, f])
-      );
+      const archivedEntryFolders = entry.attachmentFolders || [];
+      const archivedFolderMap = new Map(archivedEntryFolders.map((f) => [f.id, f]));
 
       for (const att of entry.attachments || []) {
         const fld = att.folderId ? archivedFolderMap.get(att.folderId) : undefined;
@@ -3617,6 +3854,9 @@ export function collectWorkspaceFilesAndFolders(
           projectName,
           folderId: fld ? `${task.id}:ren:${entry.id}:${fld.id}` : undefined,
           folderName: fld?.name,
+          folderPath: fld
+            ? getAttachmentFolderPath(archivedEntryFolders, fld.id)
+            : undefined,
           renewalCycleNumber: entry.cycleNumber,
           renewalDueDate: entry.dueDate,
           renewalCompletedAt: entry.completedAt,
@@ -3666,19 +3906,30 @@ export function collectWorkspaceFilesAndFolders(
         }
       }
 
-      for (const fld of entry.attachmentFolders || []) {
-        const folderFiles = (entry.attachments || []).filter(
-          (a) => a.folderId === fld.id
+      for (const fld of archivedEntryFolders) {
+        const descendantIds = getAttachmentFolderDescendantIds(
+          archivedEntryFolders,
+          fld.id
         );
-        if (folderFiles.length === 0) continue;
+        const folderFiles = (entry.attachments || []).filter(
+          (a) => a.folderId && descendantIds.has(a.folderId)
+        );
+        if (folderFiles.length === 0 && !fld.isCompletedArchiveFolder) continue;
         const latestFileAt = folderFiles.reduce(
           (latest, a) => (a.addedAt > latest ? a.addedAt : latest),
           entry.completedAt
         );
+        const hasValidParent = Boolean(
+          fld.parentFolderId && archivedFolderMap.has(fld.parentFolderId)
+        );
         folders.push({
           id: `${task.id}:ren:${entry.id}:${fld.id}`,
           folderId: fld.id,
+          parentFolderId: hasValidParent
+            ? `${task.id}:ren:${entry.id}:${fld.parentFolderId}`
+            : undefined,
           name: fld.name,
+          fullPath: getAttachmentFolderPath(archivedEntryFolders, fld.id) || fld.name,
           createdAt: fld.createdAt,
           taskId: task.id,
           taskTitle,
@@ -3687,6 +3938,7 @@ export function collectWorkspaceFilesAndFolders(
           fileCount: folderFiles.length,
           latestFileAt,
           source: 'archived',
+          isCompletedArchiveFolder: fld.isCompletedArchiveFolder,
         });
       }
     }
@@ -3697,7 +3949,7 @@ export function collectWorkspaceFilesAndFolders(
 
 export function sortWorkspaceFiles(
   files: WorkspaceFileEntry[],
-  sortBy: 'name' | 'date' | 'type' | 'size',
+  sortBy: 'name' | 'date' | 'type' | 'size' | 'task',
   direction: 'asc' | 'desc' = 'desc'
 ): WorkspaceFileEntry[] {
   const mult = direction === 'asc' ? 1 : -1;
@@ -3705,6 +3957,13 @@ export function sortWorkspaceFiles(
     switch (sortBy) {
       case 'name':
         return a.attachment.name.localeCompare(b.attachment.name) * mult;
+      case 'task': {
+        const taskCmp = a.taskTitle.localeCompare(b.taskTitle);
+        if (taskCmp !== 0) return taskCmp * mult;
+        const pathCmp = (a.folderPath || '').localeCompare(b.folderPath || '');
+        if (pathCmp !== 0) return pathCmp * mult;
+        return a.attachment.name.localeCompare(b.attachment.name);
+      }
       case 'type': {
         const catCmp = a.category.localeCompare(b.category);
         if (catCmp !== 0) return catCmp * mult;

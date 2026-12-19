@@ -62,6 +62,7 @@ import {
   editTodoInTask,
   editUpdateInTask,
   emptyTrash,
+  ensureCompletedTaskFilesSubfolder,
   generateDueTaskReminders,
   markAllNotificationsRead,
   markNotificationRead,
@@ -636,13 +637,14 @@ export default function App() {
       let updatedTaskTitle = '';
       const nextTasks = prev.tasks.map((tsk) => {
         if (tsk.id !== taskId) return tsk;
+        const nowIso = new Date().toISOString();
         const updated: TaskItem = {
           ...tsk,
           ...patch,
           localizedTitle: patch.title !== undefined ? undefined : tsk.localizedTitle,
           localizedDescription:
             patch.description !== undefined ? undefined : tsk.localizedDescription,
-          updatedAt: new Date().toISOString(),
+          updatedAt: nowIso,
         };
         if (
           !updated.simpleCompletion &&
@@ -656,6 +658,11 @@ export default function App() {
           updated.localizedTitle,
           lang
         );
+        if (!wasCompleted && updated.status === 'completed') {
+          return ensureCompletedTaskFilesSubfolder(updated, nowIso, {
+            resolvedTitle: updatedTaskTitle,
+          }).task;
+        }
         return updated;
       });
 
@@ -1544,11 +1551,17 @@ export default function App() {
     });
   };
 
-  const handleCreateAttachmentFolder = (taskId: string, name: string) => {
+  const handleCreateAttachmentFolder = (
+    taskId: string,
+    name: string,
+    parentFolderId?: string | null
+  ) => {
     commitWorkspace((prev) => ({
       ...prev,
       tasks: prev.tasks.map((tsk) =>
-        tsk.id === taskId ? createAttachmentFolderInTask(tsk, name).task : tsk
+        tsk.id === taskId
+          ? createAttachmentFolderInTask(tsk, name, undefined, parentFolderId).task
+          : tsk
       ),
     }));
   };

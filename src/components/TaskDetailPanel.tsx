@@ -20,6 +20,7 @@ import {
   FileDown,
   FileText,
   Folder,
+  FolderCheck,
   FolderOpen,
   FolderPlus,
   GripVertical,
@@ -57,11 +58,13 @@ import {
   TranslationDictionary,
 } from '../i18n/translations';
 import {
+  buildAttachmentFolderTreeOptions,
   calculateTaskProgress,
   collectTaskArchivedFiles,
   decodeDataUrlTextPreview,
   formatDateTimeStamp,
   formatFileSize,
+  getAttachmentFolderDescendantIds,
   resolveFilePreviewKind,
 } from '../utils/taskLogic';
 import { readAndCompressFileForUpload } from '../utils/backupTools';
@@ -130,7 +133,11 @@ interface TaskDetailPanelProps {
     patch: { name?: string; caption?: string; folderId?: string | null }
   ) => void;
   onDeleteAttachment: (taskId: string, attachmentId: string) => void;
-  onCreateAttachmentFolder?: (taskId: string, name: string) => void;
+  onCreateAttachmentFolder?: (
+    taskId: string,
+    name: string,
+    parentFolderId?: string | null
+  ) => void;
   onRenameAttachmentFolder?: (taskId: string, folderId: string, newName: string) => void;
   onDeleteAttachmentFolder?: (taskId: string, folderId: string) => void;
   onMoveAttachmentToFolder?: (
@@ -361,6 +368,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [uploadTargetFolderId, setUploadTargetFolderId] = useState<string>('');
   const [isAddingFileFolder, setIsAddingFileFolder] = useState(false);
   const [newFileFolderName, setNewFileFolderName] = useState('');
+  const [newFileFolderParentId, setNewFileFolderParentId] = useState<string>('');
   const [renamingFileFolderId, setRenamingFileFolderId] = useState<string | null>(null);
   const [renameFileFolderDraft, setRenameFileFolderDraft] = useState('');
   const [draggedAttachmentId, setDraggedAttachmentId] = useState<string | null>(null);
@@ -379,6 +387,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const attachmentFolders = useMemo(
     () => task.attachmentFolders || [],
     [task.attachmentFolders]
+  );
+  const attachmentFolderTree = useMemo(
+    () => buildAttachmentFolderTreeOptions(attachmentFolders),
+    [attachmentFolders]
   );
   const attachmentFolderMap = useMemo(
     () => new Map(attachmentFolders.map((f) => [f.id, f.name])),
@@ -443,13 +455,23 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     let list = task.attachments;
     if (selectedFileFolderId === 'unfiled') {
       list = list.filter((a) => !a.folderId || !attachmentFolderMap.has(a.folderId));
-    } else if (selectedFileFolderId !== 'all') {
-      list = list.filter((a) => a.folderId === selectedFileFolderId);
+    } else if (selectedFileFolderId !== 'all' && selectedFileFolderId !== 'archived') {
+      const matchingIds = getAttachmentFolderDescendantIds(
+        attachmentFolders,
+        selectedFileFolderId
+      );
+      list = list.filter((a) => Boolean(a.folderId && matchingIds.has(a.folderId)));
     }
     if (attachmentFilter === 'photo') return list.filter((a) => a.type === 'photo');
     if (attachmentFilter === 'file') return list.filter((a) => a.type === 'file');
     return list;
-  }, [task.attachments, selectedFileFolderId, attachmentFolderMap, attachmentFilter]);
+  }, [
+    task.attachments,
+    selectedFileFolderId,
+    attachmentFolderMap,
+    attachmentFolders,
+    attachmentFilter,
+  ]);
 
   const readImageFilesAsPayloads = (
     files: FileList | null,
@@ -601,8 +623,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     e.preventDefault();
     const trimmed = newFileFolderName.trim();
     if (!trimmed || !onCreateAttachmentFolder) return;
-    onCreateAttachmentFolder(task.id, trimmed);
+    onCreateAttachmentFolder(task.id, trimmed, newFileFolderParentId || null);
     setNewFileFolderName('');
+    setNewFileFolderParentId('');
     setIsAddingFileFolder(false);
     setIsAttachmentsCollapsed(false);
   };
@@ -2271,6 +2294,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     data-testid="new-attachment-folder-btn"
                     onClick={() => {
                       setIsAttachmentsCollapsed(false);
+                      if (!isAddingFileFolder) {
+                        setNewFileFolderParentId(
+                          selectedFileFolderId !== 'all' &&
+                            selectedFileFolderId !== 'unfiled' &&
+                            selectedFileFolderId !== 'archived' &&
+                            attachmentFolderMap.has(selectedFileFolderId)
+                            ? selectedFileFolderId
+                            : ''
+                        );
+                      }
                       setIsAddingFileFolder((v) => !v);
                     }}
                     className="h-8 px-2.5 bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
@@ -2287,6 +2320,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     setUploadTargetFolderId(
                       selectedFileFolderId !== 'all' &&
                         selectedFileFolderId !== 'unfiled' &&
+                        selectedFileFolderId !== 'archived' &&
                         attachmentFolderMap.has(selectedFileFolderId)
                         ? selectedFileFolderId
                         : ''
@@ -2303,12 +2337,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {!isAttachmentsCollapsed && (
               <>
-                {/* Inline Create File Folder Form */}
+                {/* Inline Create File Folder / Sub-Folder Form */}
                 {isAddingFileFolder && onCreateAttachmentFolder && (
                   <form
                     onSubmit={handleCreateFileFolderSubmit}
                     data-testid="create-attachment-folder-form"
-                    className="mb-3 flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-800"
+                    className="mb-3 flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-800"
                   >
                     <FolderPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 hidden sm:block" />
                     <input
@@ -2321,6 +2355,22 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                       autoFocus
                       className="flex-1 min-w-[160px] h-8 px-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                     />
+                    {attachmentFolderTree.length > 0 && (
+                      <select
+                        data-testid="new-attachment-folder-parent-select"
+                        value={newFileFolderParentId}
+                        onChange={(e) => setNewFileFolderParentId(e.target.value)}
+                        aria-label={t.parentFolderLabel}
+                        className="h-8 px-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 max-w-[220px]"
+                      >
+                        <option value="">{t.mainTaskFolderRootOption}</option>
+                        {attachmentFolderTree.map(({ folder, depth }) => (
+                          <option key={folder.id} value={folder.id}>
+                            {depth > 0 ? `${'└ '.repeat(depth)}${folder.name}` : folder.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       type="submit"
                       data-testid="submit-attachment-folder-btn"
@@ -2333,6 +2383,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                       onClick={() => {
                         setIsAddingFileFolder(false);
                         setNewFileFolderName('');
+                        setNewFileFolderParentId('');
                       }}
                       className="h-8 px-2.5 rounded-lg text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
                     >
@@ -2410,12 +2461,17 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                             </span>
                           </button>
 
-                          {attachmentFolders.map((fld) => {
+                          {attachmentFolderTree.map(({ folder: fld, depth, fullPath }) => {
+                            const descendantIds = getAttachmentFolderDescendantIds(
+                              attachmentFolders,
+                              fld.id
+                            );
                             const count = task.attachments.filter(
-                              (a) => a.folderId === fld.id
+                              (a) => Boolean(a.folderId && descendantIds.has(a.folderId))
                             ).length;
                             const isActive = selectedFileFolderId === fld.id;
                             const isDragOver = dragOverFolderTarget === fld.id;
+                            const isCompletedArchive = Boolean(fld.isCompletedArchiveFolder);
 
                             if (renamingFileFolderId === fld.id) {
                               return (
@@ -2434,7 +2490,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                       setRenameFileFolderDraft(e.target.value)
                                     }
                                     autoFocus
-                                    className="h-8 w-32 px-2 text-xs rounded-lg border border-indigo-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                                    className="h-8 w-36 px-2 text-xs rounded-lg border border-indigo-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                                   />
                                   <button
                                     type="submit"
@@ -2457,6 +2513,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                               <div
                                 key={fld.id}
                                 data-testid={`attachment-folder-tab-${fld.id}`}
+                                title={fullPath}
                                 onDragOver={(e) => {
                                   if (!draggedAttachmentId || !onMoveAttachmentToFolder) {
                                     return;
@@ -2484,8 +2541,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   isDragOver
                                     ? 'ring-2 ring-indigo-500 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200'
                                     : isActive
-                                      ? 'bg-indigo-600 text-white shadow-2xs'
-                                      : 'bg-indigo-50/80 dark:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-indigo-200/70 dark:border-slate-700 hover:bg-indigo-100/80 dark:hover:bg-slate-700'
+                                      ? isCompletedArchive
+                                        ? 'bg-emerald-600 text-white shadow-2xs'
+                                        : 'bg-indigo-600 text-white shadow-2xs'
+                                      : isCompletedArchive
+                                        ? 'bg-emerald-50/90 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/70'
+                                        : 'bg-indigo-50/80 dark:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-indigo-200/70 dark:border-slate-700 hover:bg-indigo-100/80 dark:hover:bg-slate-700'
                                 }`}
                               >
                                 <button
@@ -2493,16 +2554,42 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   onClick={() => setSelectedFileFolderId(fld.id)}
                                   className="inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                  {isActive ? (
+                                  {depth > 0 && (
+                                    <CornerDownRight className="w-3 h-3 shrink-0 opacity-65 rtl:-scale-x-100" />
+                                  )}
+                                  {isCompletedArchive ? (
+                                    <FolderCheck
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isActive
+                                          ? 'text-white'
+                                          : 'text-emerald-600 dark:text-emerald-400'
+                                      }`}
+                                    />
+                                  ) : isActive ? (
                                     <FolderOpen className="w-3.5 h-3.5 shrink-0" />
                                   ) : (
                                     <Folder className="w-3.5 h-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
                                   )}
-                                  <span className="max-w-[130px] truncate">{fld.name}</span>
+                                  <span className="max-w-[160px] truncate">{fld.name}</span>
                                   <span className="font-mono text-[10px] opacity-80">
                                     ({count})
                                   </span>
                                 </button>
+                                {isActive && onCreateAttachmentFolder && (
+                                  <button
+                                    type="button"
+                                    data-testid={`add-subfolder-${fld.id}`}
+                                    onClick={() => {
+                                      setNewFileFolderParentId(fld.id);
+                                      setIsAddingFileFolder(true);
+                                    }}
+                                    title={t.newSubfolderButton}
+                                    aria-label={`${t.newSubfolderButton} ${fld.name}`}
+                                    className="p-1 rounded hover:bg-white/20 cursor-pointer"
+                                  >
+                                    <FolderPlus className="w-3 h-3" />
+                                  </button>
+                                )}
                                 {isActive && onRenameAttachmentFolder && (
                                   <button
                                     type="button"
@@ -2523,7 +2610,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                     data-testid={`delete-attachment-folder-${fld.id}`}
                                     onClick={() => {
                                       onDeleteAttachmentFolder(task.id, fld.id);
-                                      setSelectedFileFolderId('all');
+                                      setSelectedFileFolderId(fld.parentFolderId || 'all');
                                     }}
                                     title={`${t.delete} (${t.deleteFileFolderConfirmHint})`}
                                     aria-label={`${t.delete} ${fld.name}`}
@@ -2633,11 +2720,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                     <span className="font-mono tabular-nums">
                                       {entry.dueDate}
                                     </span>
-                                    {entry.folderName && (
+                                    {(entry.folderPath || entry.folderName) && (
                                       <>
                                         <span aria-hidden="true">·</span>
-                                        <span className="truncate max-w-[120px]">
-                                          {entry.folderName}
+                                        <span
+                                          title={entry.folderPath || entry.folderName}
+                                          className="truncate max-w-[180px]"
+                                        >
+                                          {entry.folderPath || entry.folderName}
                                         </span>
                                       </>
                                     )}
@@ -2793,7 +2883,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   placeholder={t.attachmentCaptionPlaceholder}
                                   className="w-full h-8 px-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                                 />
-                                {attachmentFolders.length > 0 && (
+                                {attachmentFolderTree.length > 0 && (
                                   <select
                                     value={editAttFolderId}
                                     onChange={(e) => setEditAttFolderId(e.target.value)}
@@ -2801,9 +2891,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                     className="w-full h-8 px-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                                   >
                                     <option value="">{t.fileFoldersUnfiledLabel}</option>
-                                    {attachmentFolders.map((f) => (
-                                      <option key={f.id} value={f.id}>
-                                        {f.name}
+                                    {attachmentFolderTree.map(({ folder, depth }) => (
+                                      <option key={folder.id} value={folder.id}>
+                                        {depth > 0 ? `${'└ '.repeat(depth)}${folder.name}` : folder.name}
                                       </option>
                                     ))}
                                   </select>
@@ -2924,7 +3014,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                 </div>
 
                                 {/* Quick Sort-to-Folder Dropdown when folders exist */}
-                                {attachmentFolders.length > 0 && onMoveAttachmentToFolder && (
+                                {attachmentFolderTree.length > 0 && onMoveAttachmentToFolder && (
                                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5">
                                     <Folder className="w-3 h-3 text-indigo-500 shrink-0" />
                                     <select
@@ -2945,9 +3035,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                       className="flex-1 h-7 px-2 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 cursor-pointer"
                                     >
                                       <option value="">{t.fileFoldersUnfiledLabel}</option>
-                                      {attachmentFolders.map((f) => (
-                                        <option key={f.id} value={f.id}>
-                                          {f.name}
+                                      {attachmentFolderTree.map(({ folder, depth }) => (
+                                        <option key={folder.id} value={folder.id}>
+                                          {depth > 0 ? `${'└ '.repeat(depth)}${folder.name}` : folder.name}
                                         </option>
                                       ))}
                                     </select>
@@ -3623,7 +3713,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             </div>
 
             <div className="p-4 space-y-4">
-              {attachmentFolders.length > 0 && (
+              {attachmentFolderTree.length > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                     {t.moveToFolderLabel}
@@ -3635,9 +3725,9 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     className="w-full h-10 px-3 text-xs rounded-xl border border-indigo-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                   >
                     <option value="">{t.fileFoldersUnfiledLabel}</option>
-                    {attachmentFolders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
+                    {attachmentFolderTree.map(({ folder, depth }) => (
+                      <option key={folder.id} value={folder.id}>
+                        {depth > 0 ? `${'└ '.repeat(depth)}${folder.name}` : folder.name}
                       </option>
                     ))}
                   </select>
