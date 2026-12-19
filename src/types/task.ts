@@ -53,6 +53,12 @@ export interface ProjectGroupItem {
   createdAt: string;
 }
 
+export interface TaskAttachmentFolder {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
 export interface TaskAttachment {
   id: string;
   name: string;
@@ -64,6 +70,26 @@ export interface TaskAttachment {
   caption?: string;
   localizedCaption?: LocalizedText;
   annotatedAt?: string;
+  folderId?: string;
+}
+
+export interface TaskRenewalArchive {
+  id: string;
+  cycleNumber: number;
+  dueDate: string;
+  dueTime?: string;
+  completedAt: string;
+  title: string;
+  description: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  manualProgress: number;
+  simpleCompletion?: boolean;
+  tags?: TaskTag[];
+  todos: TodoItem[];
+  updates: TaskUpdateLog[];
+  attachments: TaskAttachment[];
+  attachmentFolders?: TaskAttachmentFolder[];
 }
 
 export interface SubTodoItem {
@@ -122,6 +148,8 @@ export interface TaskItem {
   todos: TodoItem[];
   updates: TaskUpdateLog[];
   attachments: TaskAttachment[];
+  attachmentFolders?: TaskAttachmentFolder[];
+  renewalHistory?: TaskRenewalArchive[];
   createdAt: string;
   updatedAt: string;
 }

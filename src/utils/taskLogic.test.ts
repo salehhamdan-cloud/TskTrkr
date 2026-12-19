@@ -9,9 +9,12 @@ import {
   annotatePhotoInTask,
   calculateTaskProgress,
   computeProjectMetrics,
+  createAttachmentFolderInTask,
   createFolder,
   createProject,
   decodeDataUrlTextPreview,
+  deleteAttachmentFolderInTask,
+  deleteRenewalArchiveEntry,
   duplicateFolder,
   duplicateProject,
   duplicateTask,
@@ -21,11 +24,13 @@ import {
   formatFileSize,
   getTaskCalendarDatesInRange,
   isRecurringTask,
+  moveAttachmentToFolderInTask,
   removeFolder,
   removePhotoFromTodoInTask,
   removePhotoFromUpdateInTask,
   removeProject,
   removeTodoFromTask,
+  renameAttachmentFolderInTask,
   reorderFolders,
   reorderProjects,
   reorderTasks,
@@ -988,6 +993,30 @@ test('Recurring tasks compute next due dates (daily, weekly, monthly, yearly, cu
         ],
       },
     ],
+    attachmentFolders: [
+      { id: 'af-1', name: 'Inspection Reports', createdAt: '2026-11-01T00:00:00Z' },
+    ],
+    attachments: [
+      {
+        id: 'att-rec-1',
+        name: 'report-nov.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 2048,
+        url: 'data:application/pdf;base64,JVBERi0xLjQK',
+        folderId: 'af-1',
+        addedAt: '2026-11-14T10:00:00Z',
+      },
+    ],
+    updates: [
+      {
+        id: 'upd-rec-1',
+        content: 'All valves inspected and clear.',
+        timestamp: '2026-11-15T09:00',
+        author: 'Saleh',
+        photos: [],
+      },
+    ],
   });
 
   const state: WorkspaceState = {
@@ -998,15 +1027,32 @@ test('Recurring tasks compute next due dates (daily, weekly, monthly, yearly, cu
     tasks: [recTask],
   };
 
+  // Completing a recurring task archives the full previous cycle inside the SAME task
   const res = completeAndSpawnRecurringTask(state, 'tsk-rec', '2026-11-15T12:00:00Z');
   assert.ok(res.spawnedTask);
-  assert.equal(res.state.tasks.length, 2);
+  assert.ok(res.archivedCycle);
+  assert.equal(res.state.tasks.length, 1);
+  assert.equal(res.spawnedTask!.id, 'tsk-rec');
   assert.equal(res.spawnedTask!.dueDate, '2026-11-22');
   assert.equal(res.spawnedTask!.status, 'todo');
   assert.equal(res.spawnedTask!.todos[0].completed, false);
   assert.equal(res.spawnedTask!.todos[0].subTodos![0].completed, false);
+  // Active updates/attachments reset for new cycle while folder directory stays ready
+  assert.equal(res.spawnedTask!.updates.length, 0);
+  assert.equal(res.spawnedTask!.attachments.length, 0);
+  assert.equal(res.spawnedTask!.attachmentFolders?.length, 1);
+  // Previous cycle is fully preserved in renewalHistory
+  assert.equal(res.spawnedTask!.renewalHistory?.length, 1);
+  const archived = res.spawnedTask!.renewalHistory![0];
+  assert.equal(archived.dueDate, '2026-11-15');
+  assert.equal(archived.completedAt, '2026-11-15T12:00:00Z');
+  assert.equal(archived.todos[0].completed, true);
+  assert.equal(archived.updates.length, 1);
+  assert.equal(archived.attachments.length, 1);
+  assert.equal(archived.attachments[0].folderId, 'af-1');
+  assert.equal(archived.attachmentFolders?.length, 1);
 
-  // Also test batchUpdateTasks marking a custom-months recurring task completed spawns next occurrence
+  // Also test batchUpdateTasks marking a custom-months recurring task completed archives & advances in place
   const customMonthsTask = makeMockTask({
     id: 'tsk-rec-months',
     title: 'Bi-Monthly Calibration',
@@ -1029,11 +1075,14 @@ test('Recurring tasks compute next due dates (daily, weekly, monthly, yearly, cu
     { status: 'completed' },
     '2026-11-15T14:00:00Z'
   );
-  assert.equal(batchState.tasks.length, 2);
-  const spawnedFromBatch = batchState.tasks.find((t) => t.id !== 'tsk-rec-months')!;
-  assert.equal(spawnedFromBatch.dueDate, '2027-01-15');
-  assert.equal(spawnedFromBatch.status, 'todo');
-  assert.equal(spawnedFromBatch.todos[0].completed, false);
+  assert.equal(batchState.tasks.length, 1);
+  const renewedFromBatch = batchState.tasks[0];
+  assert.equal(renewedFromBatch.id, 'tsk-rec-months');
+  assert.equal(renewedFromBatch.dueDate, '2027-01-15');
+  assert.equal(renewedFromBatch.status, 'todo');
+  assert.equal(renewedFromBatch.todos[0].completed, false);
+  assert.equal(renewedFromBatch.renewalHistory?.length, 1);
+  assert.equal(renewedFromBatch.renewalHistory![0].dueDate, '2026-11-15');
 });
 
 test('Task templates can be saved from an existing task, instantiated in one click, and deleted', async () => {
@@ -1788,12 +1837,21 @@ test('automatic backup payload includes all settings (language, theme, password,
   });
 });
 
-test('simpleCompletion tasks report 0/100 progress, toggle cleanly via toggleTaskDone, and preserve mode on duplicate and recurring spawn', () => {
+test('simpleCompletion tasks report 0/100 progress, toggle cleanly via toggleTaskDone, and preserve mode on duplicate and in-place renewal', () => {
   const simpleTask = makeMockTask({
     id: 'tsk-simple-1',
     title: 'Lock Main Gate',
     status: 'todo',
     manualProgress: 45,
+    simpleCompletion: true,
+    todos: [],
+    dueDate: '2026-12-01',
+  });
+
+  const recurringSimpleTask = makeMockTask({
+    id: 'tsk-simple-rec',
+    title: 'Weekly Generator Check',
+    status: 'todo',
     simpleCompletion: true,
     todos: [],
     recurrence: { frequency: 'weekly' },
@@ -1814,7 +1872,7 @@ test('simpleCompletion tasks report 0/100 progress, toggle cleanly via toggleTas
         createdAt: '2026-11-01T00:00:00Z',
       },
     ],
-    tasks: [simpleTask],
+    tasks: [simpleTask, recurringSimpleTask],
   };
 
   // Search subtitle shows checkbox indicator instead of percentage
@@ -1827,14 +1885,10 @@ test('simpleCompletion tasks report 0/100 progress, toggle cleanly via toggleTas
   assert.ok(dupRes.duplicatedTask);
   assert.equal(dupRes.duplicatedTask?.simpleCompletion, true);
 
-  // Toggle Done marks completed AND spawns next recurring simple task
+  // Toggle Done on non-recurring simple task marks completed cleanly
   const doneRes = toggleTaskDone(state, 'tsk-simple-1', '2026-12-01T10:00:00Z');
   assert.equal(doneRes.toggledTask?.status, 'completed');
   assert.equal(calculateTaskProgress(doneRes.toggledTask!), 100);
-  assert.ok(doneRes.spawnedTask);
-  assert.equal(doneRes.spawnedTask?.simpleCompletion, true);
-  assert.equal(doneRes.spawnedTask?.dueDate, '2026-12-08');
-  assert.equal(doneRes.spawnedTask?.status, 'todo');
 
   // Search subtitle now shows checkmark for completed simple task
   const searchAfter = searchWorkspace(doneRes.state, 'Lock Main Gate', 'en');
@@ -1849,6 +1903,93 @@ test('simpleCompletion tasks report 0/100 progress, toggle cleanly via toggleTas
   const reopenRes = toggleTaskDone(doneRes.state, 'tsk-simple-1', '2026-12-01T11:00:00Z');
   assert.equal(reopenRes.toggledTask?.status, 'todo');
   assert.equal(calculateTaskProgress(reopenRes.toggledTask!), 0);
+
+  // Toggle Done on recurring simple task archives cycle in-place & advances to next week
+  const recDoneRes = toggleTaskDone(state, 'tsk-simple-rec', '2026-12-01T12:00:00Z');
+  assert.equal(recDoneRes.state.tasks.length, 2);
+  assert.ok(recDoneRes.spawnedTask);
+  assert.equal(recDoneRes.spawnedTask?.id, 'tsk-simple-rec');
+  assert.equal(recDoneRes.spawnedTask?.simpleCompletion, true);
+  assert.equal(recDoneRes.spawnedTask?.dueDate, '2026-12-08');
+  assert.equal(recDoneRes.spawnedTask?.status, 'todo');
+  assert.equal(recDoneRes.spawnedTask?.renewalHistory?.length, 1);
+  assert.equal(recDoneRes.spawnedTask?.renewalHistory?.[0].dueDate, '2026-12-01');
+});
+
+test('Task attachment folders organize, rename, move, duplicate, and safely unfile attachments, and renewal archives can be deleted', () => {
+  let task = makeMockTask({
+    id: 'tsk-folders-1',
+    title: 'Site Documentation',
+    attachments: [
+      {
+        id: 'att-1',
+        name: 'permit.pdf',
+        type: 'file',
+        mimeType: 'application/pdf',
+        sizeBytes: 1200,
+        url: 'data:application/pdf;base64,JVBERi0=',
+        addedAt: '2026-12-01T08:00:00Z',
+      },
+    ],
+    renewalHistory: [
+      {
+        id: 'ren-1',
+        cycleNumber: 1,
+        dueDate: '2026-11-01',
+        completedAt: '2026-11-01T10:00:00Z',
+        title: 'Site Documentation',
+        description: 'Nov cycle',
+        priority: 'medium',
+        status: 'completed',
+        manualProgress: 100,
+        tags: [],
+        todos: [],
+        updates: [],
+        attachments: [],
+      },
+    ],
+  });
+
+  // Create a folder
+  const created1 = createAttachmentFolderInTask(task, 'Permits', '2026-12-01T09:00:00Z');
+  assert.ok(created1.createdFolder);
+  const folderId1 = created1.createdFolder!.id;
+  task = created1.task;
+  assert.equal(task.attachmentFolders?.length, 1);
+
+  // Move attachment into Permits folder
+  task = moveAttachmentToFolderInTask(task, 'att-1', folderId1, '2026-12-01T09:05:00Z');
+  assert.equal(task.attachments[0].folderId, folderId1);
+
+  // Rename Permits folder
+  task = renameAttachmentFolderInTask(task, folderId1, 'City Permits', '2026-12-01T09:10:00Z');
+  assert.equal(task.attachmentFolders?.[0].name, 'City Permits');
+
+  // Duplicate task remaps folderId cleanly
+  const ws: WorkspaceState = {
+    folders: [{ id: 'fld-1', name: 'Main', createdAt: '2026-11-01T00:00:00Z' }],
+    projects: [
+      { id: 'prj-1', folderId: 'fld-1', name: 'Core', description: '', createdAt: '2026-11-01T00:00:00Z' },
+    ],
+    tasks: [task],
+  };
+  const dup = duplicateTask(ws, 'tsk-folders-1');
+  assert.ok(dup.duplicatedTask);
+  assert.equal(dup.duplicatedTask?.attachmentFolders?.length, 1);
+  const clonedFolderId = dup.duplicatedTask!.attachmentFolders![0].id;
+  assert.notEqual(clonedFolderId, folderId1);
+  assert.equal(dup.duplicatedTask!.attachments[0].folderId, clonedFolderId);
+  assert.equal(dup.duplicatedTask!.renewalHistory?.length, 1);
+
+  // Deleting folder keeps files intact and moves them back to unfiled
+  task = deleteAttachmentFolderInTask(task, folderId1, '2026-12-01T09:15:00Z');
+  assert.equal(task.attachmentFolders?.length, 0);
+  assert.equal(task.attachments.length, 1);
+  assert.equal(task.attachments[0].folderId, undefined);
+
+  // Deleting a renewal archive entry removes it cleanly
+  task = deleteRenewalArchiveEntry(task, 'ren-1', '2026-12-01T09:20:00Z');
+  assert.equal(task.renewalHistory?.length, 0);
 });
 
 

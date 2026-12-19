@@ -13,9 +13,11 @@ import {
   SubTodoItem,
   TagColor,
   TaskAttachment,
+  TaskAttachmentFolder,
   TaskItem,
   TaskPriority,
   TaskRecurrenceRule,
+  TaskRenewalArchive,
   TaskStatus,
   TaskTag,
   TaskTemplate,
@@ -940,12 +942,12 @@ export function addAttachmentToTask(
 }
 
 /**
- * Edits an existing attachment's name or caption.
+ * Edits an existing attachment's name, caption, or folderId.
  */
 export function editAttachmentInTask(
   task: TaskItem,
   attachmentId: string,
-  patch: { name?: string; caption?: string },
+  patch: { name?: string; caption?: string; folderId?: string | null },
   nowIso = new Date().toISOString()
 ): TaskItem {
   return {
@@ -957,9 +959,116 @@ export function editAttachmentInTask(
             name: patch.name?.trim() || att.name,
             caption: patch.caption !== undefined ? patch.caption.trim() : att.caption,
             localizedCaption: patch.caption !== undefined ? undefined : att.localizedCaption,
+            folderId:
+              patch.folderId === undefined
+                ? att.folderId
+                : patch.folderId || undefined,
           }
         : att
     ),
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Creates a file/photo folder inside a task's attachments directory.
+ */
+export function createAttachmentFolderInTask(
+  task: TaskItem,
+  name: string,
+  nowIso = new Date().toISOString()
+): { task: TaskItem; createdFolder?: TaskAttachmentFolder } {
+  const trimmed = name.trim();
+  if (!trimmed) return { task };
+  const existing = task.attachmentFolders || [];
+  const createdFolder: TaskAttachmentFolder = {
+    id: `afld-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed,
+    createdAt: nowIso,
+  };
+  return {
+    task: {
+      ...task,
+      attachmentFolders: [...existing, createdFolder],
+      updatedAt: nowIso,
+    },
+    createdFolder,
+  };
+}
+
+/**
+ * Renames a file/photo folder inside a task.
+ */
+export function renameAttachmentFolderInTask(
+  task: TaskItem,
+  folderId: string,
+  newName: string,
+  nowIso = new Date().toISOString()
+): TaskItem {
+  const trimmed = newName.trim();
+  if (!trimmed) return task;
+  const existing = task.attachmentFolders || [];
+  if (!existing.some((f) => f.id === folderId)) return task;
+  return {
+    ...task,
+    attachmentFolders: existing.map((f) =>
+      f.id === folderId ? { ...f, name: trimmed } : f
+    ),
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Deletes a file/photo folder inside a task and moves its files safely back to root (unfiled).
+ */
+export function deleteAttachmentFolderInTask(
+  task: TaskItem,
+  folderId: string,
+  nowIso = new Date().toISOString()
+): TaskItem {
+  const existing = task.attachmentFolders || [];
+  if (!existing.some((f) => f.id === folderId)) return task;
+  return {
+    ...task,
+    attachmentFolders: existing.filter((f) => f.id !== folderId),
+    attachments: task.attachments.map((att) =>
+      att.folderId === folderId ? { ...att, folderId: undefined } : att
+    ),
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Moves a task attachment into a target folder (or root when folderId is omitted/empty).
+ */
+export function moveAttachmentToFolderInTask(
+  task: TaskItem,
+  attachmentId: string,
+  folderId?: string | null,
+  nowIso = new Date().toISOString()
+): TaskItem {
+  const normalizedFolderId = folderId && folderId.trim() ? folderId.trim() : undefined;
+  return {
+    ...task,
+    attachments: task.attachments.map((att) =>
+      att.id === attachmentId ? { ...att, folderId: normalizedFolderId } : att
+    ),
+    updatedAt: nowIso,
+  };
+}
+
+/**
+ * Removes an archived renewal cycle from a task's renewal history.
+ */
+export function deleteRenewalArchiveEntry(
+  task: TaskItem,
+  archiveId: string,
+  nowIso = new Date().toISOString()
+): TaskItem {
+  if (!task.renewalHistory || task.renewalHistory.length === 0) return task;
+  return {
+    ...task,
+    renewalHistory: task.renewalHistory.filter((entry) => entry.id !== archiveId),
     updatedAt: nowIso,
   };
 }
@@ -2294,24 +2403,116 @@ export function formatRecurrenceSummary(
 }
 
 /**
- * Marks a task completed and, if it has an active recurrence rule (`daily`, `weekly`, `monthly`, `yearly`, `custom`),
- * automatically spawns the next occurrence with unchecked To-Dos and Sub-To-Dos.
+ * Completes the current cycle of a recurring task by archiving ALL of its information
+ * (checklist, updates, photos, files, folders, tags, due date, description) into
+ * `task.renewalHistory` and advancing THAT SAME task to the next renewal due date
+ * instead of spawning a separate duplicate task in the list.
+ * For non-recurring tasks, simply marks the task completed.
  */
 export function completeAndSpawnRecurringTask(
   state: WorkspaceState,
   taskId: string,
   nowIso = new Date().toISOString()
-): { state: WorkspaceState; spawnedTask?: TaskItem } {
+): {
+  state: WorkspaceState;
+  spawnedTask?: TaskItem;
+  archivedCycle?: TaskRenewalArchive;
+} {
   const target = state.tasks.find((t) => t.id === taskId);
   if (!target) return { state };
 
   const completedTodos = target.todos.map((td) => ({
     ...td,
     completed: true,
+    photos: td.photos ? td.photos.map((p) => ({ ...p })) : undefined,
     subTodos: td.subTodos
       ? td.subTodos.map((st) => ({ ...st, completed: true }))
       : undefined,
   }));
+
+  if (target.recurrence && target.recurrence.frequency !== 'none') {
+    const nextDueDate = computeNextDueDate(
+      target.dueDate || nowIso.slice(0, 10),
+      target.recurrence
+    );
+
+    if (nextDueDate) {
+      const existingHistory = target.renewalHistory || [];
+      const archivedCycle: TaskRenewalArchive = {
+        id: `ren-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        cycleNumber: existingHistory.length + 1,
+        dueDate: target.dueDate || nowIso.slice(0, 10),
+        dueTime: target.dueTime,
+        completedAt: nowIso,
+        title: target.title,
+        description: target.description,
+        priority: target.priority,
+        status: 'completed',
+        manualProgress: 100,
+        simpleCompletion: target.simpleCompletion,
+        tags: target.tags ? target.tags.map((tg) => ({ ...tg })) : undefined,
+        todos: completedTodos,
+        updates: target.updates.map((upd) => ({
+          ...upd,
+          photos: upd.photos ? upd.photos.map((p) => ({ ...p })) : undefined,
+        })),
+        attachments: target.attachments.map((att) => ({ ...att })),
+        attachmentFolders: target.attachmentFolders
+          ? target.attachmentFolders.map((f) => ({ ...f }))
+          : undefined,
+      };
+
+      const freshTodos: TodoItem[] = target.todos.map((td, idx) => {
+        const newTodoId = `todo-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        return {
+          id: newTodoId,
+          title: td.title,
+          localizedTitle: td.localizedTitle,
+          completed: false,
+          createdAt: nowIso,
+          subTodos: td.subTodos
+            ? td.subTodos.map((st, sIdx) => ({
+                id: `sub-${Date.now()}-${idx}-${sIdx}-${Math.random().toString(36).slice(2, 6)}`,
+                todoId: newTodoId,
+                title: st.title,
+                localizedTitle: st.localizedTitle,
+                completed: false,
+                createdAt: nowIso,
+              }))
+            : undefined,
+        };
+      });
+
+      const renewedTask: TaskItem = {
+        ...target,
+        status: 'todo',
+        dueDate: nextDueDate,
+        manualProgress: 0,
+        todos: freshTodos,
+        updates: [],
+        attachments: [],
+        // Preserve folder directory structure for the new cycle
+        attachmentFolders: target.attachmentFolders
+          ? target.attachmentFolders.map((f) => ({ ...f }))
+          : undefined,
+        renewalHistory: [archivedCycle, ...existingHistory],
+        updatedAt: nowIso,
+      };
+
+      const nextTasks = state.tasks.map((t) =>
+        t.id === taskId ? renewedTask : t
+      );
+
+      return {
+        state: {
+          ...state,
+          tasks: nextTasks,
+        },
+        spawnedTask: renewedTask,
+        archivedCycle,
+      };
+    }
+  }
 
   const completedTask: TaskItem = {
     ...target,
@@ -2321,82 +2522,11 @@ export function completeAndSpawnRecurringTask(
     updatedAt: nowIso,
   };
 
-  let nextTasks = state.tasks.map((t) => (t.id === taskId ? completedTask : t));
-  let spawnedTask: TaskItem | undefined;
-
-  if (target.recurrence && target.recurrence.frequency !== 'none') {
-    const nextDueDate = computeNextDueDate(
-      target.dueDate || nowIso.slice(0, 10),
-      target.recurrence
-    );
-    if (nextDueDate) {
-      const duplicateExists = nextTasks.some(
-        (t) =>
-          t.id !== target.id &&
-          t.title === target.title &&
-          t.projectId === target.projectId &&
-          t.dueDate === nextDueDate &&
-          t.status !== 'completed'
-      );
-
-      if (!duplicateExists) {
-        const freshTodos: TodoItem[] = target.todos.map((td, idx) => {
-          const newTodoId = `todo-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
-          return {
-            id: newTodoId,
-            title: td.title,
-            localizedTitle: td.localizedTitle,
-            completed: false,
-            createdAt: nowIso,
-            subTodos: td.subTodos
-              ? td.subTodos.map((st, sIdx) => ({
-                  id: `sub-${Date.now()}-${idx}-${sIdx}-${Math.random().toString(36).slice(2, 6)}`,
-                  todoId: newTodoId,
-                  title: st.title,
-                  localizedTitle: st.localizedTitle,
-                  completed: false,
-                  createdAt: nowIso,
-                }))
-              : undefined,
-          };
-        });
-
-        spawnedTask = {
-          id: `tsk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          folderId: target.folderId,
-          projectId: target.projectId,
-          title: target.title,
-          localizedTitle: target.localizedTitle,
-          description: target.description,
-          localizedDescription: target.localizedDescription,
-          project: target.project,
-          priority: target.priority,
-          status: 'todo',
-          dueDate: nextDueDate,
-          dueTime: target.dueTime,
-          manualProgress: 0,
-          simpleCompletion: target.simpleCompletion,
-          pinned: target.pinned,
-          tags: target.tags ? [...target.tags] : undefined,
-          recurrence: { ...target.recurrence },
-          todos: freshTodos,
-          updates: [],
-          attachments: [],
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-
-        nextTasks = [spawnedTask, ...nextTasks];
-      }
-    }
-  }
-
   return {
     state: {
       ...state,
-      tasks: nextTasks,
+      tasks: state.tasks.map((t) => (t.id === taskId ? completedTask : t)),
     },
-    spawnedTask,
   };
 }
 
@@ -2868,9 +2998,29 @@ function cloneTaskEntity(
       : undefined,
   }));
 
-  const clonedAttachments = source.attachments.map((att, idx) =>
-    cloneAttachment(att, 'att', idx)
-  );
+  const folderIdMap = new Map<string, string>();
+  const clonedAttachmentFolders = source.attachmentFolders
+    ? source.attachmentFolders.map((fld, idx) => {
+        const nextId = `afld-${uid()}-${idx}`;
+        folderIdMap.set(fld.id, nextId);
+        return {
+          ...fld,
+          id: nextId,
+          createdAt: nowIso,
+        };
+      })
+    : undefined;
+
+  const clonedAttachments = source.attachments.map((att, idx) => {
+    const cloned = cloneAttachment(att, 'att', idx);
+    return {
+      ...cloned,
+      folderId:
+        att.folderId && folderIdMap.has(att.folderId)
+          ? folderIdMap.get(att.folderId)
+          : undefined,
+    };
+  });
 
   const clonedTags = source.tags
     ? source.tags.map((tag, idx) => ({
@@ -2892,6 +3042,13 @@ function cloneTaskEntity(
     todos: clonedTodos,
     updates: clonedUpdates,
     attachments: clonedAttachments,
+    attachmentFolders: clonedAttachmentFolders,
+    renewalHistory: source.renewalHistory
+      ? source.renewalHistory.map((entry, idx) => ({
+          ...entry,
+          id: `ren-${uid()}-${idx}`,
+        }))
+      : undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
     ...overrides,

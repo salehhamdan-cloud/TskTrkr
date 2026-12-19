@@ -187,8 +187,9 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
     | 'updatesDesc'
   >('default');
 
-  // Batch Multi-Select & Collapsible Filters State
+  // Batch Multi-Select, Collapsible Filters & Collapsed Completed Group State
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+  const [isCompletedGroupExpanded, setIsCompletedGroupExpanded] = useState(false);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
@@ -1066,8 +1067,12 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               <span>{t.resetFilters}</span>
             </button>
           </div>
-        ) : (
-          displayedTasks.map((task) => {
+        ) : (() => {
+          const isTaskDone = (task: TaskItem) =>
+            task.status === 'completed' ||
+            (!task.simpleCompletion && calculateTaskProgress(task) === 100);
+
+          const renderTaskCard = (task: TaskItem) => {
             const taskTitle = resolveLocalizedText(
               task.title,
               task.localizedTitle,
@@ -1515,6 +1520,15 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                               </span>
                             </>
                           )}
+                          {(task.renewalHistory?.length || 0) > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1 text-violet-600 dark:text-violet-400">
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                {task.renewalHistory!.length} {t.renewalHistoryTitle}
+                              </span>
+                            </>
+                          )}
                         </button>
                       </div>
                     )}
@@ -1522,8 +1536,56 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 )}
               </div>
             );
-          })
-        )}
+          };
+
+          if (statusFilter !== 'all') {
+            return displayedTasks.map(renderTaskCard);
+          }
+
+          const activeTasksList = displayedTasks.filter((task) => !isTaskDone(task));
+          const completedTasksList = displayedTasks.filter((task) => isTaskDone(task));
+
+          return (
+            <>
+              {activeTasksList.map(renderTaskCard)}
+              {completedTasksList.length > 0 && (
+                <div
+                  data-testid="project-completed-tasks-group"
+                  className="pt-2 space-y-2.5"
+                >
+                  <button
+                    type="button"
+                    data-testid="project-completed-tasks-toggle"
+                    onClick={() => setIsCompletedGroupExpanded((prev) => !prev)}
+                    aria-expanded={isCompletedGroupExpanded}
+                    className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      {isCompletedGroupExpanded ? (
+                        <ChevronDown className="w-4 h-4 text-slate-500" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-slate-500 rtl:rotate-180" />
+                      )}
+                      <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>{t.completedTasksGroupTitle}</span>
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 font-mono text-[11px] font-semibold tabular-nums">
+                      {completedTasksList.length}
+                    </span>
+                  </button>
+                  {isCompletedGroupExpanded && (
+                    <div
+                      data-testid="project-completed-tasks-list"
+                      className="space-y-3"
+                    >
+                      {completedTasksList.map(renderTaskCard)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
       </div>
     </div>
   );

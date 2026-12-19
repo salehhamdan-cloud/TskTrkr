@@ -45,9 +45,12 @@ import {
   clearAllNotifications,
   completeAndSpawnRecurringTask,
   computeProjectMetrics,
+  createAttachmentFolderInTask,
   createFolder,
   createProject,
   createTemplateFromTask,
+  deleteAttachmentFolderInTask,
+  deleteRenewalArchiveEntry,
   deleteTaskTemplate,
   deleteTrashItemPermanently,
   deriveTaskStatus,
@@ -62,6 +65,7 @@ import {
   generateDueTaskReminders,
   markAllNotificationsRead,
   markNotificationRead,
+  moveAttachmentToFolderInTask,
   moveAttachmentToTrash,
   moveFolderToTrash,
   moveProjectToFolder,
@@ -72,6 +76,7 @@ import {
   moveTodoToTrash,
   moveUpdateToTrash,
   removeTagFromTask,
+  renameAttachmentFolderInTask,
   reorderFolders,
   reorderProjects,
   reorderTasks,
@@ -607,14 +612,14 @@ export default function App() {
         );
         if (res.spawnedTask) {
           showToast(
-            t.recurringNextSpawnedToast,
+            t.renewalArchivedToast,
             `${taskTitle} (${res.spawnedTask.dueDate})`,
             { type: 'task', id: res.spawnedTask.id }
           );
           return appendNotification(res.state, {
             category: 'reminder',
             section: 'task',
-            title: t.recurringNextSpawnedToast,
+            title: t.renewalArchivedToast,
             message: `${taskTitle} — ${t.dueDateLabel}: ${res.spawnedTask.dueDate}`,
             targetNode: { type: 'task', id: res.spawnedTask.id },
           });
@@ -678,14 +683,14 @@ export default function App() {
 
       if (res.spawnedTask) {
         showToast(
-          t.recurringNextSpawnedToast,
+          t.renewalArchivedToast,
           `${taskTitle} (${res.spawnedTask.dueDate})`,
           { type: 'task', id: res.spawnedTask.id }
         );
         return appendNotification(res.state, {
           category: 'reminder',
           section: 'task',
-          title: t.recurringNextSpawnedToast,
+          title: t.renewalArchivedToast,
           message: `${taskTitle} — ${t.dueDateLabel}: ${res.spawnedTask.dueDate}`,
           targetNode: { type: 'task', id: res.spawnedTask.id },
         });
@@ -1181,7 +1186,7 @@ export default function App() {
         nextState = spawnedRes.state;
         if (spawnedRes.spawnedTask) {
           showToast(
-            t.recurringNextSpawnedToast,
+            t.renewalArchivedToast,
             `${targetTask.title} (${spawnedRes.spawnedTask.dueDate})`,
             { type: 'task', id: spawnedRes.spawnedTask.id }
           );
@@ -1276,7 +1281,7 @@ export default function App() {
         nextState = spawnedRes.state;
         if (spawnedRes.spawnedTask) {
           showToast(
-            t.recurringNextSpawnedToast,
+            t.renewalArchivedToast,
             `${targetTask.title} (${spawnedRes.spawnedTask.dueDate})`,
             { type: 'task', id: spawnedRes.spawnedTask.id }
           );
@@ -1513,7 +1518,7 @@ export default function App() {
   const handleEditAttachment = (
     taskId: string,
     attachmentId: string,
-    patch: { name?: string; caption?: string }
+    patch: { name?: string; caption?: string; folderId?: string | null }
   ) => {
     commitWorkspace((prev) => {
       const nextTasks = prev.tasks.map((tsk) =>
@@ -1530,6 +1535,89 @@ export default function App() {
         }
       );
     });
+  };
+
+  const handleCreateAttachmentFolder = (taskId: string, name: string) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((tsk) =>
+        tsk.id === taskId ? createAttachmentFolderInTask(tsk, name).task : tsk
+      ),
+    }));
+  };
+
+  const handleRenameAttachmentFolder = (
+    taskId: string,
+    folderId: string,
+    newName: string
+  ) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((tsk) =>
+        tsk.id === taskId
+          ? renameAttachmentFolderInTask(tsk, folderId, newName)
+          : tsk
+      ),
+    }));
+  };
+
+  const handleDeleteAttachmentFolder = (taskId: string, folderId: string) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((tsk) =>
+        tsk.id === taskId ? deleteAttachmentFolderInTask(tsk, folderId) : tsk
+      ),
+    }));
+  };
+
+  const handleMoveAttachmentToFolder = (
+    taskId: string,
+    attachmentId: string,
+    folderId?: string | null
+  ) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((tsk) =>
+        tsk.id === taskId
+          ? moveAttachmentToFolderInTask(tsk, attachmentId, folderId)
+          : tsk
+      ),
+    }));
+  };
+
+  const handleRenewRecurringTask = (taskId: string) => {
+    commitWorkspace((prev) => {
+      const existing = prev.tasks.find((tsk) => tsk.id === taskId);
+      if (!existing) return prev;
+      const res = completeAndSpawnRecurringTask(prev, taskId);
+      if (!res.spawnedTask) return res.state;
+      const taskTitle = resolveLocalizedText(
+        existing.title,
+        existing.localizedTitle,
+        lang
+      );
+      showToast(
+        t.renewalArchivedToast,
+        `${taskTitle} (${res.spawnedTask.dueDate})`,
+        { type: 'task', id: res.spawnedTask.id }
+      );
+      return appendNotification(res.state, {
+        category: 'reminder',
+        section: 'task',
+        title: t.renewalArchivedToast,
+        message: `${taskTitle} — ${t.dueDateLabel}: ${res.spawnedTask.dueDate}`,
+        targetNode: { type: 'task', id: res.spawnedTask.id },
+      });
+    });
+  };
+
+  const handleDeleteRenewalArchive = (taskId: string, archiveId: string) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((tsk) =>
+        tsk.id === taskId ? deleteRenewalArchiveEntry(tsk, archiveId) : tsk
+      ),
+    }));
   };
 
   const handleDeleteAttachment = (taskId: string, attachmentId: string) => {
@@ -2240,6 +2328,12 @@ export default function App() {
               onAddAttachment={handleAddAttachment}
               onEditAttachment={handleEditAttachment}
               onDeleteAttachment={handleDeleteAttachment}
+              onCreateAttachmentFolder={handleCreateAttachmentFolder}
+              onRenameAttachmentFolder={handleRenameAttachmentFolder}
+              onDeleteAttachmentFolder={handleDeleteAttachmentFolder}
+              onMoveAttachmentToFolder={handleMoveAttachmentToFolder}
+              onRenewRecurringTask={handleRenewRecurringTask}
+              onDeleteRenewalArchive={handleDeleteRenewalArchive}
               onAnnotatePhoto={handleAnnotatePhoto}
               onUpdateTaskMeta={handleUpdateTaskMeta}
               onToggleTaskDone={handleToggleTaskDone}

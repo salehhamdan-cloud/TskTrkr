@@ -71,6 +71,21 @@ export interface TranslationDictionary {
   postUpdateButton: string;
   noUpdatesYet: string;
   attachmentsSectionTitle: string;
+  fileFoldersAllLabel: string;
+  fileFoldersUnfiledLabel: string;
+  newFileFolderButton: string;
+  fileFolderNamePlaceholder: string;
+  moveToFolderLabel: string;
+  noFilesInFolderLabel: string;
+  deleteFileFolderConfirmHint: string;
+  completedTasksGroupTitle: string;
+  renewalHistoryTitle: string;
+  renewalHistoryEmpty: string;
+  renewalCycleLabel: string;
+  renewalCompletedOnLabel: string;
+  renewCycleNowButton: string;
+  deleteRenewalEntryButton: string;
+  renewalArchivedToast: string;
   attachmentCaptionPlaceholder: string;
   uploadPhotoButton: string;
   attachFileButton: string;
@@ -586,6 +601,21 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     postUpdateButton: 'Add Update',
     noUpdatesYet: 'No updates recorded yet.',
     attachmentsSectionTitle: 'Photos & Files',
+    fileFoldersAllLabel: 'All Files',
+    fileFoldersUnfiledLabel: 'Unfiled',
+    newFileFolderButton: 'New Folder',
+    fileFolderNamePlaceholder: 'Folder name (e.g. Permits, Receipts)...',
+    moveToFolderLabel: 'Folder',
+    noFilesInFolderLabel: 'No files in this folder yet.',
+    deleteFileFolderConfirmHint: 'Files inside will move back to Unfiled',
+    completedTasksGroupTitle: 'Completed Tasks',
+    renewalHistoryTitle: 'Previous Renewals Archive',
+    renewalHistoryEmpty: 'No past renewals archived yet. Completing this recurring task saves the full cycle here.',
+    renewalCycleLabel: 'Cycle',
+    renewalCompletedOnLabel: 'Completed',
+    renewCycleNowButton: 'Complete & Archive Cycle',
+    deleteRenewalEntryButton: 'Remove Archived Cycle',
+    renewalArchivedToast: 'Cycle archived inside this task! Next due date scheduled.',
     attachmentCaptionPlaceholder: 'Caption or file note (optional)...',
     uploadPhotoButton: 'Add Photo',
     attachFileButton: 'Add File',
@@ -1086,6 +1116,21 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     postUpdateButton: 'إضافة تحديث',
     noUpdatesYet: 'لا توجد تحديثات مسجلة بعد.',
     attachmentsSectionTitle: 'الصور والملفات المرفقة',
+    fileFoldersAllLabel: 'كل الملفات',
+    fileFoldersUnfiledLabel: 'بدون مجلد',
+    newFileFolderButton: 'مجلد جديد',
+    fileFolderNamePlaceholder: 'اسم المجلد (مثلاً: تصاريح، فواتير)...',
+    moveToFolderLabel: 'المجلد',
+    noFilesInFolderLabel: 'لا توجد ملفات في هذا المجلد بعد.',
+    deleteFileFolderConfirmHint: 'ستعود الملفات بداخله إلى بدون مجلد',
+    completedTasksGroupTitle: 'المهام المكتملة',
+    renewalHistoryTitle: 'أرشيف التجديدات السابقة',
+    renewalHistoryEmpty: 'لا توجد تجديدات سابقة مؤرشفة بعد. عند إكمال المهمة المتكررة يُحفظ كامل سجلها هنا.',
+    renewalCycleLabel: 'دورة',
+    renewalCompletedOnLabel: 'أُكملت في',
+    renewCycleNowButton: 'إكمال وأرشفة الدورة',
+    deleteRenewalEntryButton: 'حذف السجل المؤرشف',
+    renewalArchivedToast: 'تمت أرشفة الدورة داخل نفس المهمة وتحديث موعد التجديد القادم.',
     attachmentCaptionPlaceholder: 'وصف الصورة أو الملف (اختياري)...',
     uploadPhotoButton: 'إرفاق صورة',
     attachFileButton: 'إرفاق ملف',
@@ -1586,6 +1631,21 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     postUpdateButton: 'פרסם עדכון',
     noUpdatesYet: 'טרם נרשמו עדכונים.',
     attachmentsSectionTitle: 'תמונות וקבצים',
+    fileFoldersAllLabel: 'כל הקבצים',
+    fileFoldersUnfiledLabel: 'ללא תיקייה',
+    newFileFolderButton: 'תיקייה חדשה',
+    fileFolderNamePlaceholder: 'שם תיקייה (למשל: אישורים, חשבוניות)...',
+    moveToFolderLabel: 'תיקייה',
+    noFilesInFolderLabel: 'אין עדיין קבצים בתיקייה זו.',
+    deleteFileFolderConfirmHint: 'הקבצים שבתוכה יעברו חזרה לללא תיקייה',
+    completedTasksGroupTitle: 'משימות שהושלמו',
+    renewalHistoryTitle: 'ארכיון חידושים קודמים',
+    renewalHistoryEmpty: 'אין עדיין חידושים קודמים בארכיון. השלמת המשימה החוזרת תשמור כאן את כל המידע שלה.',
+    renewalCycleLabel: 'מחזור',
+    renewalCompletedOnLabel: 'הושלם בתאריך',
+    renewCycleNowButton: 'השלם וארכב מחזור',
+    deleteRenewalEntryButton: 'מחק מחזור מהארכיון',
+    renewalArchivedToast: 'המחזור נשמר בארכיון בתוך המשימה ותאריך היעד הבא עודכן.',
     attachmentCaptionPlaceholder: 'כיתוב לתמונה או לקובץ (אופציונלי)...',
     uploadPhotoButton: 'הוסף תמונה',
     attachFileButton: 'הוסף קובץ',

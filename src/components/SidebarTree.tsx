@@ -138,6 +138,16 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
     return map;
   });
 
+  // Single collapsed group for all completed tasks across the workspace
+  const [isCompletedGroupExpanded, setIsCompletedGroupExpanded] = useState(false);
+
+  const completedTasks = tasks.filter(
+    (tsk) => getSidebarTaskVisualState(tsk, calculateTaskProgress(tsk)) === 'completed'
+  );
+  const projectNameById = new Map(
+    projects.map((p) => [p.id, resolveLocalizedText(p.name, p.localizedName, lang)])
+  );
+
   // Add folder inline state
   const [isAddingFolder, setIsAddingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -285,9 +295,18 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
     openRowMenu?.type === 'task'
       ? tasks.find((tsk) => tsk.id === openRowMenu.id)
       : undefined;
-  const activeMenuSiblingTasks = activeMenuTask
-    ? tasks.filter((tsk) => tsk.projectId === activeMenuTask.projectId)
-    : [];
+  const isActiveMenuTaskCompleted = activeMenuTask
+    ? getSidebarTaskVisualState(activeMenuTask, calculateTaskProgress(activeMenuTask)) ===
+      'completed'
+    : false;
+  const activeMenuSiblingTasks =
+    activeMenuTask && !isActiveMenuTaskCompleted
+      ? tasks.filter(
+          (tsk) =>
+            tsk.projectId === activeMenuTask.projectId &&
+            getSidebarTaskVisualState(tsk, calculateTaskProgress(tsk)) !== 'completed'
+        )
+      : [];
   const activeMenuTaskIndex = activeMenuTask
     ? activeMenuSiblingTasks.findIndex((tsk) => tsk.id === activeMenuTask.id)
     : -1;
@@ -874,7 +893,12 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                     const isProjectExpanded = expandedProjects[project.id] ?? true;
                     const isProjectSelected =
                       selectedNode.type === 'project' && selectedNode.id === project.id;
-                    const projectTasks = tasks.filter((tsk) => tsk.projectId === project.id);
+                    const projectTasks = tasks.filter(
+                      (tsk) =>
+                        tsk.projectId === project.id &&
+                        getSidebarTaskVisualState(tsk, calculateTaskProgress(tsk)) !==
+                          'completed'
+                    );
                     const projectDisplayName = resolveLocalizedText(
                       project.name,
                       project.localizedName,
@@ -1380,6 +1404,157 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             </div>
           );
         })}
+
+        {/* Single Collapsed Completed Tasks Group */}
+        {completedTasks.length > 0 && (
+          <div
+            data-testid="sidebar-completed-group"
+            className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-800 space-y-1"
+          >
+            <button
+              type="button"
+              data-testid="sidebar-completed-group-toggle"
+              onClick={() => setIsCompletedGroupExpanded((prev) => !prev)}
+              aria-expanded={isCompletedGroupExpanded}
+              className="w-full flex items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                {isCompletedGroupExpanded ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
+                )}
+                <CheckSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="truncate">{t.completedTasksGroupTitle}</span>
+              </span>
+              <span className="font-mono tabular-nums text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                {completedTasks.length}
+              </span>
+            </button>
+
+            {isCompletedGroupExpanded && (
+              <div
+                data-testid="sidebar-completed-group-list"
+                className="ms-2.5 ps-1.5 border-s border-slate-200/80 dark:border-slate-800 space-y-0.5 py-0.5"
+              >
+                {completedTasks.map((tsk) => {
+                  const isTaskSelected =
+                    selectedNode.type === 'task' && selectedNode.id === tsk.id;
+                  const prog = calculateTaskProgress(tsk);
+                  const taskDisplayTitle = resolveLocalizedText(
+                    tsk.title,
+                    tsk.localizedTitle,
+                    lang
+                  );
+                  const parentProjectName = tsk.projectId
+                    ? projectNameById.get(tsk.projectId) || ''
+                    : '';
+                  const isTaskMenuOpen = openRowMenu?.key === `task:${tsk.id}`;
+
+                  return (
+                    <div
+                      key={tsk.id}
+                      data-testid={`sidebar-task-row-${tsk.id}`}
+                      data-task-visual-state="completed"
+                      className={`group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1.5 text-xs transition-colors ${
+                        isTaskSelected
+                          ? 'bg-blue-600 text-white font-medium'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        {tsk.simpleCompletion && onToggleTaskDone ? (
+                          <button
+                            type="button"
+                            data-testid={`sidebar-simple-toggle-${tsk.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTaskDone(tsk.id);
+                            }}
+                            title={t.markTaskNotDoneButton}
+                            aria-label={t.markTaskNotDoneButton}
+                            className={`shrink-0 p-0.5 -m-0.5 rounded hover:opacity-80 cursor-pointer ${
+                              isTaskSelected
+                                ? 'text-emerald-200'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            <CheckSquare className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <CheckSquare
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isTaskSelected
+                                ? 'text-emerald-200'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onSelectNode({ type: 'task', id: tsk.id })}
+                          title={
+                            parentProjectName
+                              ? `${taskDisplayTitle} · ${parentProjectName}`
+                              : taskDisplayTitle
+                          }
+                          className="min-w-0 flex-1 text-start cursor-pointer"
+                        >
+                          <span className="line-clamp-2 break-words leading-snug block">
+                            {taskDisplayTitle}
+                          </span>
+                          {parentProjectName && (
+                            <span
+                              className={`block truncate text-[10px] ${
+                                isTaskSelected
+                                  ? 'text-blue-100/80'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {parentProjectName}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {!tsk.simpleCompletion && (
+                          <span
+                            className={`font-mono tabular-nums text-[10px] font-semibold ${
+                              isTaskSelected
+                                ? 'text-emerald-200'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {prog}%
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          data-sidebar-menu-trigger="true"
+                          data-testid={`sidebar-task-menu-btn-${tsk.id}`}
+                          onClick={(e) => toggleRowActionMenu(e, 'task', tsk.id)}
+                          aria-label={`${t.edit} ${taskDisplayTitle}`}
+                          aria-expanded={isTaskMenuOpen}
+                          className={`w-5 h-5 inline-flex items-center justify-center rounded shrink-0 transition-colors cursor-pointer ${
+                            isTaskSelected
+                              ? isTaskMenuOpen
+                                ? 'bg-white/25 text-white'
+                                : 'text-blue-100 hover:text-white hover:bg-white/15'
+                              : isTaskMenuOpen
+                              ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
+                              : 'text-slate-500/80 hover:text-slate-800 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'
+                          }`}
+                        >
+                          <MoreVertical className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Floating Context Action Menu for Folder / Project / Task */}

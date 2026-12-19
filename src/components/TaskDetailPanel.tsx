@@ -19,8 +19,13 @@ import {
   Eye,
   FileDown,
   FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   GripVertical,
+  History,
   Image as ImageIcon,
+  MessageSquare,
   Pencil,
   PenTool,
   Pin,
@@ -121,9 +126,19 @@ interface TaskDetailPanelProps {
   onEditAttachment: (
     taskId: string,
     attachmentId: string,
-    patch: { name?: string; caption?: string }
+    patch: { name?: string; caption?: string; folderId?: string | null }
   ) => void;
   onDeleteAttachment: (taskId: string, attachmentId: string) => void;
+  onCreateAttachmentFolder?: (taskId: string, name: string) => void;
+  onRenameAttachmentFolder?: (taskId: string, folderId: string, newName: string) => void;
+  onDeleteAttachmentFolder?: (taskId: string, folderId: string) => void;
+  onMoveAttachmentToFolder?: (
+    taskId: string,
+    attachmentId: string,
+    folderId?: string | null
+  ) => void;
+  onRenewRecurringTask?: (taskId: string) => void;
+  onDeleteRenewalArchive?: (taskId: string, archiveId: string) => void;
   onAnnotatePhoto: (
     taskId: string,
     target: PhotoTargetRef,
@@ -206,6 +221,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onAddAttachment,
   onEditAttachment,
   onDeleteAttachment,
+  onCreateAttachmentFolder,
+  onRenameAttachmentFolder,
+  onDeleteAttachmentFolder,
+  onMoveAttachmentToFolder,
+  onRenewRecurringTask,
+  onDeleteRenewalArchive,
   onAnnotatePhoto,
   onUpdateTaskMeta,
   onToggleTaskDone,
@@ -263,8 +284,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     () => task.updates.length === 0
   );
   const [isAttachmentsCollapsed, setIsAttachmentsCollapsed] = useState(
-    () => task.attachments.length === 0
+    () => task.attachments.length === 0 && (task.attachmentFolders?.length || 0) === 0
   );
+  const [isRenewalHistoryCollapsed, setIsRenewalHistoryCollapsed] = useState(true);
+  const [expandedRenewalIds, setExpandedRenewalIds] = useState<Record<string, boolean>>({});
 
   // Edit section under the progress bar: hidden by default
   const [isProgressEditExpanded, setIsProgressEditExpanded] = useState(false);
@@ -272,7 +295,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   useEffect(() => {
     setIsTodosCollapsed(task.todos.length === 0);
     setIsUpdatesCollapsed(task.updates.length === 0);
-    setIsAttachmentsCollapsed(task.attachments.length === 0);
+    setIsAttachmentsCollapsed(
+      task.attachments.length === 0 && (task.attachmentFolders?.length || 0) === 0
+    );
+    setIsRenewalHistoryCollapsed(true);
+    setExpandedRenewalIds({});
+    setSelectedFileFolderId('all');
+    setIsAddingFileFolder(false);
+    setNewFileFolderName('');
+    setRenamingFileFolderId(null);
     setIsProgressEditExpanded(false);
     setIsEditingTaskHeader(false);
   }, [task.id]);
@@ -322,6 +353,15 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [editingAttId, setEditingAttId] = useState<string | null>(null);
   const [editAttName, setEditAttName] = useState('');
   const [editAttCaption, setEditAttCaption] = useState('');
+  const [editAttFolderId, setEditAttFolderId] = useState<string>('');
+  const [selectedFileFolderId, setSelectedFileFolderId] = useState<string>('all');
+  const [uploadTargetFolderId, setUploadTargetFolderId] = useState<string>('');
+  const [isAddingFileFolder, setIsAddingFileFolder] = useState(false);
+  const [newFileFolderName, setNewFileFolderName] = useState('');
+  const [renamingFileFolderId, setRenamingFileFolderId] = useState<string | null>(null);
+  const [renameFileFolderDraft, setRenameFileFolderDraft] = useState('');
+  const [draggedAttachmentId, setDraggedAttachmentId] = useState<string | null>(null);
+  const [dragOverFolderTarget, setDragOverFolderTarget] = useState<string | null>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -332,6 +372,19 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   const [updatesSort, setUpdatesSort] = useState<'newest' | 'oldest'>('newest');
   const [updatesWithPhotosOnly, setUpdatesWithPhotosOnly] = useState(false);
   const [attachmentFilter, setAttachmentFilter] = useState<'all' | 'photo' | 'file'>('all');
+
+  const attachmentFolders = useMemo(
+    () => task.attachmentFolders || [],
+    [task.attachmentFolders]
+  );
+  const attachmentFolderMap = useMemo(
+    () => new Map(attachmentFolders.map((f) => [f.id, f.name])),
+    [attachmentFolders]
+  );
+  const renewalHistory = useMemo(
+    () => task.renewalHistory || [],
+    [task.renewalHistory]
+  );
 
   const filteredTodos = useMemo(() => {
     let list = task.todos.filter((item) => {
@@ -373,10 +426,16 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   }, [task.updates, updatesWithPhotosOnly, updatesSort]);
 
   const displayedAttachments = useMemo(() => {
-    if (attachmentFilter === 'photo') return task.attachments.filter((a) => a.type === 'photo');
-    if (attachmentFilter === 'file') return task.attachments.filter((a) => a.type === 'file');
-    return task.attachments;
-  }, [task.attachments, attachmentFilter]);
+    let list = task.attachments;
+    if (selectedFileFolderId === 'unfiled') {
+      list = list.filter((a) => !a.folderId || !attachmentFolderMap.has(a.folderId));
+    } else if (selectedFileFolderId !== 'all') {
+      list = list.filter((a) => a.folderId === selectedFileFolderId);
+    }
+    if (attachmentFilter === 'photo') return list.filter((a) => a.type === 'photo');
+    if (attachmentFilter === 'file') return list.filter((a) => a.type === 'file');
+    return list;
+  }, [task.attachments, selectedFileFolderId, attachmentFolderMap, attachmentFilter]);
 
   const readImageFilesAsPayloads = (
     files: FileList | null,
@@ -484,6 +543,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
     const captionToUse = attachmentCaption.trim();
+    const targetFolder =
+      uploadTargetFolderId && attachmentFolderMap.has(uploadTargetFolderId)
+        ? uploadTargetFolderId
+        : undefined;
     const fileArray = Array.from(files);
 
     void Promise.all(
@@ -500,6 +563,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
           sizeBytes: processed.sizeBytes,
           url: processed.dataUrl,
           caption: captionToUse || file.name,
+          folderId: targetFolder,
         });
       })
     );
@@ -514,8 +578,28 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     onEditAttachment(task.id, attId, {
       name: editAttName.trim(),
       caption: editAttCaption.trim(),
+      folderId: editAttFolderId || null,
     });
     setEditingAttId(null);
+  };
+
+  const handleCreateFileFolderSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newFileFolderName.trim();
+    if (!trimmed || !onCreateAttachmentFolder) return;
+    onCreateAttachmentFolder(task.id, trimmed);
+    setNewFileFolderName('');
+    setIsAddingFileFolder(false);
+    setIsAttachmentsCollapsed(false);
+  };
+
+  const handleSaveRenameFileFolder = (folderId: string) => {
+    const trimmed = renameFileFolderDraft.trim();
+    if (trimmed && onRenameAttachmentFolder) {
+      onRenameAttachmentFolder(task.id, folderId, trimmed);
+    }
+    setRenamingFileFolderId(null);
+    setRenameFileFolderDraft('');
   };
 
   // Reusable mini photo card renderer for To-Dos and Task Updates
@@ -2162,10 +2246,34 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   </div>
                 )}
 
+                {onCreateAttachmentFolder && (
+                  <button
+                    type="button"
+                    data-testid="new-attachment-folder-btn"
+                    onClick={() => {
+                      setIsAttachmentsCollapsed(false);
+                      setIsAddingFileFolder((v) => !v);
+                    }}
+                    className="h-8 px-2.5 bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <span>{t.newFileFolderButton}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   data-testid="section-add-attachment-btn"
-                  onClick={() => setActiveAddModal('attachment')}
+                  onClick={() => {
+                    setUploadTargetFolderId(
+                      selectedFileFolderId !== 'all' &&
+                        selectedFileFolderId !== 'unfiled' &&
+                        attachmentFolderMap.has(selectedFileFolderId)
+                        ? selectedFileFolderId
+                        : ''
+                    );
+                    setActiveAddModal('attachment');
+                  }}
                   className="h-8 px-3 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -2176,16 +2284,261 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
             {!isAttachmentsCollapsed && (
               <>
+                {/* Inline Create File Folder Form */}
+                {isAddingFileFolder && onCreateAttachmentFolder && (
+                  <form
+                    onSubmit={handleCreateFileFolderSubmit}
+                    data-testid="create-attachment-folder-form"
+                    className="mb-3 flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-800"
+                  >
+                    <FolderPlus className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 hidden sm:block" />
+                    <input
+                      type="text"
+                      data-testid="new-attachment-folder-input"
+                      value={newFileFolderName}
+                      onChange={(e) => setNewFileFolderName(e.target.value)}
+                      placeholder={t.fileFolderNamePlaceholder}
+                      aria-label={t.fileFolderNamePlaceholder}
+                      autoFocus
+                      className="flex-1 min-w-[160px] h-8 px-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="submit"
+                      data-testid="submit-attachment-folder-btn"
+                      className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                    >
+                      {t.create}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddingFileFolder(false);
+                        setNewFileFolderName('');
+                      }}
+                      className="h-8 px-2.5 rounded-lg text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+                    >
+                      {t.cancel}
+                    </button>
+                  </form>
+                )}
+
+                {/* Task Files Folder Directory Bar */}
+                {attachmentFolders.length > 0 && (
+                  <div
+                    data-testid="attachment-folders-directory"
+                    className="mb-3 flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-indigo-200/70 dark:border-slate-800"
+                  >
+                    {(() => {
+                      const unfiledCount = task.attachments.filter(
+                        (a) => !a.folderId || !attachmentFolderMap.has(a.folderId)
+                      ).length;
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="attachment-folder-tab-all"
+                            onClick={() => setSelectedFileFolderId('all')}
+                            className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              selectedFileFolderId === 'all'
+                                ? 'bg-indigo-600 text-white shadow-2xs'
+                                : 'bg-slate-100/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t.fileFoldersAllLabel}</span>
+                            <span className="font-mono text-[10px] opacity-80">
+                              ({task.attachments.length})
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="attachment-folder-tab-unfiled"
+                            onClick={() => setSelectedFileFolderId('unfiled')}
+                            onDragOver={(e) => {
+                              if (!draggedAttachmentId || !onMoveAttachmentToFolder) return;
+                              e.preventDefault();
+                              setDragOverFolderTarget('unfiled');
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverFolderTarget === 'unfiled') {
+                                setDragOverFolderTarget(null);
+                              }
+                            }}
+                            onDrop={(e) => {
+                              if (!onMoveAttachmentToFolder) return;
+                              const attId =
+                                draggedAttachmentId ||
+                                e.dataTransfer.getData('text/plain');
+                              if (!attId) return;
+                              e.preventDefault();
+                              onMoveAttachmentToFolder(task.id, attId, null);
+                              setDraggedAttachmentId(null);
+                              setDragOverFolderTarget(null);
+                            }}
+                            className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              dragOverFolderTarget === 'unfiled'
+                                ? 'ring-2 ring-indigo-500 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200'
+                                : selectedFileFolderId === 'unfiled'
+                                  ? 'bg-indigo-600 text-white shadow-2xs'
+                                  : 'bg-slate-100/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <FileText className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                            <span>{t.fileFoldersUnfiledLabel}</span>
+                            <span className="font-mono text-[10px] opacity-80">
+                              ({unfiledCount})
+                            </span>
+                          </button>
+
+                          {attachmentFolders.map((fld) => {
+                            const count = task.attachments.filter(
+                              (a) => a.folderId === fld.id
+                            ).length;
+                            const isActive = selectedFileFolderId === fld.id;
+                            const isDragOver = dragOverFolderTarget === fld.id;
+
+                            if (renamingFileFolderId === fld.id) {
+                              return (
+                                <form
+                                  key={fld.id}
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleSaveRenameFileFolder(fld.id);
+                                  }}
+                                  className="inline-flex items-center gap-1"
+                                >
+                                  <input
+                                    type="text"
+                                    value={renameFileFolderDraft}
+                                    onChange={(e) =>
+                                      setRenameFileFolderDraft(e.target.value)
+                                    }
+                                    autoFocus
+                                    className="h-8 w-32 px-2 text-xs rounded-lg border border-indigo-500 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                                  />
+                                  <button
+                                    type="submit"
+                                    className="h-8 px-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setRenamingFileFolderId(null)}
+                                    className="h-8 px-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </form>
+                              );
+                            }
+
+                            return (
+                              <div
+                                key={fld.id}
+                                data-testid={`attachment-folder-tab-${fld.id}`}
+                                onDragOver={(e) => {
+                                  if (!draggedAttachmentId || !onMoveAttachmentToFolder) {
+                                    return;
+                                  }
+                                  e.preventDefault();
+                                  setDragOverFolderTarget(fld.id);
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverFolderTarget === fld.id) {
+                                    setDragOverFolderTarget(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  if (!onMoveAttachmentToFolder) return;
+                                  const attId =
+                                    draggedAttachmentId ||
+                                    e.dataTransfer.getData('text/plain');
+                                  if (!attId) return;
+                                  e.preventDefault();
+                                  onMoveAttachmentToFolder(task.id, attId, fld.id);
+                                  setDraggedAttachmentId(null);
+                                  setDragOverFolderTarget(null);
+                                }}
+                                className={`h-8 rounded-lg inline-flex items-center gap-1 ps-2.5 pe-1.5 text-xs font-semibold transition-colors ${
+                                  isDragOver
+                                    ? 'ring-2 ring-indigo-500 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200'
+                                    : isActive
+                                      ? 'bg-indigo-600 text-white shadow-2xs'
+                                      : 'bg-indigo-50/80 dark:bg-slate-800 text-indigo-800 dark:text-indigo-200 border border-indigo-200/70 dark:border-slate-700 hover:bg-indigo-100/80 dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedFileFolderId(fld.id)}
+                                  className="inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  {isActive ? (
+                                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                                  ) : (
+                                    <Folder className="w-3.5 h-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
+                                  )}
+                                  <span className="max-w-[130px] truncate">{fld.name}</span>
+                                  <span className="font-mono text-[10px] opacity-80">
+                                    ({count})
+                                  </span>
+                                </button>
+                                {isActive && onRenameAttachmentFolder && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRenamingFileFolderId(fld.id);
+                                      setRenameFileFolderDraft(fld.name);
+                                    }}
+                                    title={t.edit}
+                                    aria-label={`${t.edit} ${fld.name}`}
+                                    className="p-1 rounded hover:bg-white/20 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {isActive && onDeleteAttachmentFolder && (
+                                  <button
+                                    type="button"
+                                    data-testid={`delete-attachment-folder-${fld.id}`}
+                                    onClick={() => {
+                                      onDeleteAttachmentFolder(task.id, fld.id);
+                                      setSelectedFileFolderId('all');
+                                    }}
+                                    title={`${t.delete} (${t.deleteFileFolderConfirmHint})`}
+                                    aria-label={`${t.delete} ${fld.name}`}
+                                    className="p-1 rounded hover:bg-white/20 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
+
                 {task.attachments.length === 0 ? (
                   <div className="py-5 px-4 text-center border border-dashed border-indigo-200 dark:border-indigo-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500">
                     <span>{t.noAttachmentsYet}</span>
                   </div>
                 ) : displayedAttachments.length === 0 ? (
                   <div className="py-5 px-4 text-center border border-dashed border-indigo-200 dark:border-indigo-900/60 rounded-xl text-xs text-slate-500 flex flex-col items-center justify-center gap-2">
-                    <span>{t.noMatchingTasks}</span>
+                    <span>
+                      {selectedFileFolderId !== 'all'
+                        ? t.noFilesInFolderLabel
+                        : t.noMatchingTasks}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setAttachmentFilter('all')}
+                      onClick={() => {
+                        setAttachmentFilter('all');
+                        setSelectedFileFolderId('all');
+                      }}
                       className="px-2.5 py-1 text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded font-medium cursor-pointer"
                     >
                       {t.resetFilters}
@@ -2203,10 +2556,25 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                         section: 'attachment',
                         photoId: att.id,
                       };
+                      const currentFolderName = att.folderId
+                        ? attachmentFolderMap.get(att.folderId)
+                        : undefined;
                       return (
                         <div
                           key={att.id}
-                          className="border border-indigo-200/80 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-700 rounded-xl overflow-hidden bg-white dark:bg-slate-900 flex flex-col justify-between transition-colors"
+                          draggable={Boolean(onMoveAttachmentToFolder && attachmentFolders.length > 0)}
+                          onDragStart={(e) => {
+                            if (!onMoveAttachmentToFolder) return;
+                            setDraggedAttachmentId(att.id);
+                            e.dataTransfer.setData('text/plain', att.id);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedAttachmentId(null);
+                            setDragOverFolderTarget(null);
+                          }}
+                          className={`border border-indigo-200/80 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-700 rounded-xl overflow-hidden bg-white dark:bg-slate-900 flex flex-col justify-between transition-colors ${
+                            draggedAttachmentId === att.id ? 'opacity-50' : ''
+                          }`}
                         >
                           {att.type === 'photo' ? (
                             <div className="relative h-36 bg-slate-100 dark:bg-slate-800 overflow-hidden group">
@@ -2224,6 +2592,12 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   {t.annotatedBadge}
                                 </span>
                               )}
+                              {currentFolderName && (
+                                <span className="absolute top-2 end-2 px-2 py-0.5 bg-indigo-900/80 text-white text-[10px] font-semibold rounded inline-flex items-center gap-1 max-w-[140px] truncate">
+                                  <Folder className="w-2.5 h-2.5 shrink-0" />
+                                  <span className="truncate">{currentFolderName}</span>
+                                </span>
+                              )}
                             </div>
                           ) : (
                             <div
@@ -2237,8 +2611,14 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                                   {att.name}
                                 </div>
-                                <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                                  {formatFileSize(att.sizeBytes)}
+                                <div className="flex items-center gap-2 text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                                  <span>{formatFileSize(att.sizeBytes)}</span>
+                                  {currentFolderName && (
+                                    <span className="font-sans inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-100/80 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold truncate max-w-[120px]">
+                                      <Folder className="w-2.5 h-2.5 shrink-0" />
+                                      <span className="truncate">{currentFolderName}</span>
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -2260,6 +2640,21 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                   placeholder={t.attachmentCaptionPlaceholder}
                                   className="w-full h-8 px-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
                                 />
+                                {attachmentFolders.length > 0 && (
+                                  <select
+                                    value={editAttFolderId}
+                                    onChange={(e) => setEditAttFolderId(e.target.value)}
+                                    aria-label={t.moveToFolderLabel}
+                                    className="w-full h-8 px-2 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                                  >
+                                    <option value="">{t.fileFoldersUnfiledLabel}</option>
+                                    {attachmentFolders.map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
                                 <div className="flex justify-end gap-1">
                                   <button
                                     type="button"
@@ -2278,99 +2673,133 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="min-w-0 flex-1">
-                                  {att.type === 'photo' ? (
-                                    <>
-                                      <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                                        {att.name}
-                                      </div>
-                                      {attCaption && (
-                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                          {attCaption}
-                                        </p>
-                                      )}
-                                    </>
-                                  ) : (
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                      {attCaption || att.mimeType || formatFileSize(att.sizeBytes)}
-                                    </p>
-                                  )}
-                                </div>
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    {att.type === 'photo' ? (
+                                      <>
+                                        <div className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                                          {att.name}
+                                        </div>
+                                        {attCaption && (
+                                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                            {attCaption}
+                                          </p>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                        {attCaption || att.mimeType || formatFileSize(att.sizeBytes)}
+                                      </p>
+                                    )}
+                                  </div>
 
-                                <div className="flex items-center gap-0.5 shrink-0">
-                                  {att.type === 'photo' ? (
-                                    <>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    {att.type === 'photo' ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPreviewPhoto({
+                                              photo: att,
+                                              target: attTargetRef,
+                                            })
+                                          }
+                                          title={t.inspectPhoto}
+                                          aria-label={`${t.inspectPhoto} ${att.name}`}
+                                          className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer"
+                                        >
+                                          <Eye className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setAnnotatingState({
+                                              photo: att,
+                                              target: attTargetRef,
+                                            })
+                                          }
+                                          title={t.annotatePhoto}
+                                          aria-label={`${t.annotatePhoto} ${att.name}`}
+                                          className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer"
+                                        >
+                                          <PenTool className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    ) : (
                                       <button
                                         type="button"
-                                        onClick={() =>
-                                          setPreviewPhoto({
-                                            photo: att,
-                                            target: attTargetRef,
-                                          })
-                                        }
-                                        title={t.inspectPhoto}
-                                        aria-label={`${t.inspectPhoto} ${att.name}`}
+                                        data-testid={`preview-file-btn-${att.id}`}
+                                        onClick={() => setPreviewFile(att)}
+                                        title={t.previewFileButton}
+                                        aria-label={`${t.previewFileButton} ${att.name}`}
                                         className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer"
                                       >
                                         <Eye className="w-3.5 h-3.5" />
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setAnnotatingState({
-                                            photo: att,
-                                            target: attTargetRef,
-                                          })
-                                        }
-                                        title={t.annotatePhoto}
-                                        aria-label={`${t.annotatePhoto} ${att.name}`}
-                                        className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded cursor-pointer"
-                                      >
-                                        <PenTool className="w-3.5 h-3.5" />
-                                      </button>
-                                    </>
-                                  ) : (
+                                    )}
                                     <button
                                       type="button"
-                                      data-testid={`preview-file-btn-${att.id}`}
-                                      onClick={() => setPreviewFile(att)}
-                                      title={t.previewFileButton}
-                                      aria-label={`${t.previewFileButton} ${att.name}`}
-                                      className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 rounded cursor-pointer"
+                                      onClick={() => {
+                                        setEditingAttId(att.id);
+                                        setEditAttName(att.name);
+                                        setEditAttCaption(attCaption);
+                                        setEditAttFolderId(att.folderId || '');
+                                      }}
+                                      aria-label={`${t.edit} ${att.name}`}
+                                      className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded cursor-pointer"
                                     >
-                                      <Eye className="w-3.5 h-3.5" />
+                                      <Pencil className="w-3.5 h-3.5" />
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingAttId(att.id);
-                                      setEditAttName(att.name);
-                                      setEditAttCaption(attCaption);
-                                    }}
-                                    aria-label={`${t.edit} ${att.name}`}
-                                    className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded cursor-pointer"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </button>
-                                  <a
-                                    href={att.url}
-                                    download={att.name}
-                                    aria-label={`${t.download} ${att.name}`}
-                                    className="p-1.5 text-slate-400 hover:text-indigo-600 rounded"
-                                  >
-                                    <Download className="w-3.5 h-3.5" />
-                                  </a>
-                                  <button
-                                    type="button"
-                                    onClick={() => onDeleteAttachment(task.id, att.id)}
-                                    aria-label={`${t.delete} ${att.name}`}
-                                    className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                    <a
+                                      href={att.url}
+                                      download={att.name}
+                                      aria-label={`${t.download} ${att.name}`}
+                                      className="p-1.5 text-slate-400 hover:text-indigo-600 rounded"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeleteAttachment(task.id, att.id)}
+                                      aria-label={`${t.delete} ${att.name}`}
+                                      className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
+
+                                {/* Quick Sort-to-Folder Dropdown when folders exist */}
+                                {attachmentFolders.length > 0 && onMoveAttachmentToFolder && (
+                                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5">
+                                    <Folder className="w-3 h-3 text-indigo-500 shrink-0" />
+                                    <select
+                                      data-testid={`move-attachment-folder-${att.id}`}
+                                      value={
+                                        att.folderId && attachmentFolderMap.has(att.folderId)
+                                          ? att.folderId
+                                          : ''
+                                      }
+                                      onChange={(e) =>
+                                        onMoveAttachmentToFolder(
+                                          task.id,
+                                          att.id,
+                                          e.target.value || null
+                                        )
+                                      }
+                                      aria-label={`${t.moveToFolderLabel} ${att.name}`}
+                                      className="flex-1 h-7 px-2 text-[11px] rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 cursor-pointer"
+                                    >
+                                      <option value="">{t.fileFoldersUnfiledLabel}</option>
+                                      {attachmentFolders.map((f) => (
+                                        <option key={f.id} value={f.id}>
+                                          {f.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -2382,6 +2811,339 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </>
             )}
           </section>
+
+          {/* SECTION 5: PREVIOUS RENEWALS ARCHIVE (FOR RECURRING TASKS OR TASKS WITH HISTORY) */}
+          {(renewalHistory.length > 0 ||
+            (task.recurrence && task.recurrence.frequency !== 'none')) && (
+            <section
+              aria-labelledby="renewal-history-heading"
+              data-testid="renewal-history-section"
+              className="rounded-xl border border-violet-200/90 dark:border-violet-900/60 bg-violet-50/20 dark:bg-slate-900/60 p-3.5 sm:p-4"
+            >
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 ${
+                  !isRenewalHistoryCollapsed ? 'mb-3' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  data-testid="toggle-renewal-history-btn"
+                  onClick={() => setIsRenewalHistoryCollapsed((prev) => !prev)}
+                  className="flex items-center gap-2 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 hover:text-violet-600 dark:hover:text-violet-400 cursor-pointer"
+                  aria-label={
+                    isRenewalHistoryCollapsed ? t.expandSection : t.collapseSection
+                  }
+                >
+                  {isRenewalHistoryCollapsed ? (
+                    <ChevronRight className="w-4 h-4 rtl:rotate-180 text-violet-600 dark:text-violet-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                  )}
+                  <History className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+                  <h2 id="renewal-history-heading">
+                    {t.renewalHistoryTitle} ({renewalHistory.length})
+                  </h2>
+                </button>
+
+                {task.recurrence &&
+                  task.recurrence.frequency !== 'none' &&
+                  onRenewRecurringTask && (
+                    <button
+                      type="button"
+                      data-testid="renew-cycle-now-btn"
+                      onClick={() => {
+                        onRenewRecurringTask(task.id);
+                        setIsRenewalHistoryCollapsed(false);
+                      }}
+                      className="h-8 px-3 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Repeat className="w-3.5 h-3.5" />
+                      <span>{t.renewCycleNowButton}</span>
+                    </button>
+                  )}
+              </div>
+
+              {!isRenewalHistoryCollapsed && (
+                <>
+                  {renewalHistory.length === 0 ? (
+                    <div className="py-5 px-4 text-center border border-dashed border-violet-200 dark:border-violet-900/60 bg-white/60 dark:bg-slate-900/40 rounded-xl text-xs text-slate-500 dark:text-slate-400">
+                      {t.renewalHistoryEmpty}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {renewalHistory.map((entry) => {
+                        const isEntryOpen = Boolean(expandedRenewalIds[entry.id]);
+                        const entryFolderMap = new Map(
+                          (entry.attachmentFolders || []).map((f) => [f.id, f.name])
+                        );
+                        const entryPhotosCount =
+                          entry.attachments.filter((a) => a.type === 'photo').length +
+                          entry.todos.reduce((s, td) => s + (td.photos?.length || 0), 0) +
+                          entry.updates.reduce((s, u) => s + (u.photos?.length || 0), 0);
+                        const entryFilesCount = entry.attachments.filter(
+                          (a) => a.type === 'file'
+                        ).length;
+
+                        return (
+                          <div
+                            key={entry.id}
+                            data-testid={`renewal-archive-card-${entry.id}`}
+                            className="rounded-xl border border-violet-200/80 dark:border-violet-900/50 bg-white dark:bg-slate-900 overflow-hidden"
+                          >
+                            <div className="p-3 flex flex-wrap items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedRenewalIds((prev) => ({
+                                    ...prev,
+                                    [entry.id]: !prev[entry.id],
+                                  }))
+                                }
+                                className="flex flex-wrap items-center gap-2 text-start flex-1 min-w-0 cursor-pointer"
+                              >
+                                {isEntryOpen ? (
+                                  <ChevronDown className="w-4 h-4 text-violet-500 shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4 rtl:rotate-180 text-violet-500 shrink-0" />
+                                )}
+                                <span className="px-2 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300 text-[11px] font-bold font-mono">
+                                  {t.renewalCycleLabel} #{entry.cycleNumber}
+                                </span>
+                                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 font-mono">
+                                  {t.dueDateLabel}: {entry.dueDate}
+                                  {entry.dueTime ? ` · ${entry.dueTime}` : ''}
+                                </span>
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  ({t.renewalCompletedOnLabel}:{' '}
+                                  {formatDateTimeStamp(entry.completedAt)})
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
+                                {entry.todos.length > 0 && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <CheckSquare className="w-3 h-3 text-emerald-500" />
+                                    {entry.todos.length}
+                                  </span>
+                                )}
+                                {entry.updates.length > 0 && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <MessageSquare className="w-3 h-3 text-blue-500" />
+                                    {entry.updates.length}
+                                  </span>
+                                )}
+                                {entryPhotosCount > 0 && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <ImageIcon className="w-3 h-3 text-indigo-500" />
+                                    {entryPhotosCount}
+                                  </span>
+                                )}
+                                {entryFilesCount > 0 && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <FileText className="w-3 h-3 text-indigo-500" />
+                                    {entryFilesCount}
+                                  </span>
+                                )}
+                                {onDeleteRenewalArchive && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onDeleteRenewalArchive(task.id, entry.id)
+                                    }
+                                    title={t.deleteRenewalEntryButton}
+                                    aria-label={t.deleteRenewalEntryButton}
+                                    className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {isEntryOpen && (
+                              <div className="px-3.5 pb-3.5 pt-2.5 border-t border-violet-100 dark:border-slate-800 space-y-3 bg-slate-50/50 dark:bg-slate-950/30 text-xs">
+                                {entry.description && (
+                                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                                    {entry.description}
+                                  </p>
+                                )}
+
+                                {/* Archived Checklist */}
+                                {entry.todos.length > 0 && (
+                                  <div>
+                                    <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                                      {t.todoChecklistTitle} ({entry.todos.length})
+                                    </h4>
+                                    <ul className="space-y-1.5">
+                                      {entry.todos.map((td) => (
+                                        <li
+                                          key={td.id}
+                                          className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                                        >
+                                          <div className="flex items-center gap-2">
+                                            <CheckSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                            <span className="font-medium text-slate-800 dark:text-slate-200">
+                                              {td.title}
+                                            </span>
+                                          </div>
+                                          {td.subTodos && td.subTodos.length > 0 && (
+                                            <ul className="mt-1.5 ms-5 space-y-1">
+                                              {td.subTodos.map((st) => (
+                                                <li
+                                                  key={st.id}
+                                                  className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400"
+                                                >
+                                                  <Check className="w-3 h-3 text-emerald-500 shrink-0" />
+                                                  <span>{st.title}</span>
+                                                </li>
+                                              ))}
+                                            </ul>
+                                          )}
+                                          {td.photos && td.photos.length > 0 && (
+                                            <div className="mt-2 flex flex-wrap gap-2">
+                                              {td.photos.map((p) => (
+                                                <button
+                                                  key={p.id}
+                                                  type="button"
+                                                  onClick={() => setPreviewFile(p)}
+                                                  className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 cursor-pointer"
+                                                >
+                                                  <img
+                                                    src={p.url}
+                                                    alt={p.name}
+                                                    className="w-full h-full object-cover"
+                                                  />
+                                                </button>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Archived Updates */}
+                                {entry.updates.length > 0 && (
+                                  <div>
+                                    <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                                      {t.updatesSectionTitle} ({entry.updates.length})
+                                    </h4>
+                                    <div className="space-y-1.5">
+                                      {entry.updates.map((upd) => (
+                                        <div
+                                          key={upd.id}
+                                          className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                                        >
+                                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                              {upd.author}
+                                            </span>
+                                            <span className="font-mono">
+                                              {formatDateTimeStamp(upd.timestamp)}
+                                            </span>
+                                          </div>
+                                          <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
+                                            {upd.content}
+                                          </p>
+                                          {upd.photos && upd.photos.length > 0 && (
+                                            <div className="mt-2 flex flex-wrap gap-2">
+                                              {upd.photos.map((p) => (
+                                                <button
+                                                  key={p.id}
+                                                  type="button"
+                                                  onClick={() => setPreviewFile(p)}
+                                                  className="w-16 h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 cursor-pointer"
+                                                >
+                                                  <img
+                                                    src={p.url}
+                                                    alt={p.name}
+                                                    className="w-full h-full object-cover"
+                                                  />
+                                                </button>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Archived Files & Photos */}
+                                {entry.attachments.length > 0 && (
+                                  <div>
+                                    <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                                      {t.attachmentsSectionTitle} ({entry.attachments.length})
+                                    </h4>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      {entry.attachments.map((att) => {
+                                        const fName = att.folderId
+                                          ? entryFolderMap.get(att.folderId)
+                                          : undefined;
+                                        return (
+                                          <div
+                                            key={att.id}
+                                            className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                                          >
+                                            <button
+                                              type="button"
+                                              onClick={() => setPreviewFile(att)}
+                                              className="flex items-center gap-2 min-w-0 flex-1 text-start cursor-pointer"
+                                            >
+                                              {att.type === 'photo' ? (
+                                                <img
+                                                  src={att.url}
+                                                  alt={att.name}
+                                                  className="w-10 h-10 rounded-md object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                                                />
+                                              ) : (
+                                                <div className="w-10 h-10 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                                                  <FileText className="w-4 h-4" />
+                                                </div>
+                                              )}
+                                              <div className="min-w-0 flex-1">
+                                                <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                                  {att.name}
+                                                </div>
+                                                <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                                                  <span className="font-mono">
+                                                    {formatFileSize(att.sizeBytes)}
+                                                  </span>
+                                                  {fName && (
+                                                    <span className="inline-flex items-center gap-0.5 text-indigo-600 dark:text-indigo-400 font-semibold">
+                                                      <Folder className="w-2.5 h-2.5" />
+                                                      {fName}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            </button>
+                                            <a
+                                              href={att.url}
+                                              download={att.name}
+                                              aria-label={`${t.download} ${att.name}`}
+                                              className="p-1.5 text-slate-400 hover:text-indigo-600 rounded shrink-0"
+                                            >
+                                              <Download className="w-3.5 h-3.5" />
+                                            </a>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
         </div>
       </div>
 
@@ -2687,6 +3449,27 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             </div>
 
             <div className="p-4 space-y-4">
+              {attachmentFolders.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    {t.moveToFolderLabel}
+                  </label>
+                  <select
+                    data-testid="upload-target-folder-select"
+                    value={uploadTargetFolderId}
+                    onChange={(e) => setUploadTargetFolderId(e.target.value)}
+                    className="w-full h-10 px-3 text-xs rounded-xl border border-indigo-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="">{t.fileFoldersUnfiledLabel}</option>
+                    {attachmentFolders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
                   {t.attachmentCaptionPlaceholder}
