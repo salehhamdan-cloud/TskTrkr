@@ -460,16 +460,8 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             const visualState = getSidebarTaskVisualState(tsk, prog);
             const isDone = visualState === 'completed';
             const pinnedRowTone = active
-              ? visualState === 'completed'
-                ? 'border-s-[3px] border-emerald-300 bg-blue-600 text-white font-semibold'
-                : visualState === 'in_progress'
-                  ? 'border-s-[3px] border-amber-300 bg-blue-600 text-white font-semibold'
-                  : 'border-s-[3px] border-sky-200 bg-blue-600 text-white font-semibold'
-              : visualState === 'completed'
-                ? 'border-s-[3px] border-emerald-500 bg-emerald-50/75 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50'
-                : visualState === 'in_progress'
-                  ? 'border-s-[3px] border-amber-500 bg-amber-50/80 dark:bg-amber-950/35 text-amber-950 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50'
-                  : 'border-s-[3px] border-sky-500 bg-sky-50/65 dark:bg-sky-950/30 text-slate-800 dark:text-slate-200 hover:bg-sky-100/75 dark:hover:bg-sky-900/45';
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-amber-100/60 dark:hover:bg-slate-800';
             const pinnedIconTone = active
               ? visualState === 'completed'
                 ? 'text-emerald-200'
@@ -479,7 +471,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
               : visualState === 'completed'
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : visualState === 'in_progress'
-                  ? 'text-amber-600 dark:text-amber-400'
+                  ? 'text-amber-500 dark:text-amber-400'
                   : 'text-sky-600 dark:text-sky-400';
 
             return (
@@ -1141,16 +1133,8 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                               const taskRowTone = isDragOverTask
                                 ? 'ring-2 ring-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
                                 : isTaskSelected
-                                  ? visualState === 'completed'
-                                    ? 'border-s-[3px] border-emerald-300 bg-blue-600 text-white font-medium'
-                                    : visualState === 'in_progress'
-                                      ? 'border-s-[3px] border-amber-300 bg-blue-600 text-white font-medium'
-                                      : 'border-s-[3px] border-sky-200 bg-blue-600 text-white font-medium'
-                                  : visualState === 'completed'
-                                    ? 'border-s-[3px] border-emerald-500 bg-emerald-50/75 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50'
-                                    : visualState === 'in_progress'
-                                      ? 'border-s-[3px] border-amber-500 bg-amber-50/80 dark:bg-amber-950/35 text-amber-950 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50'
-                                      : 'border-s-[3px] border-sky-500 bg-sky-50/65 dark:bg-sky-950/30 text-slate-800 dark:text-slate-200 hover:bg-sky-100/75 dark:hover:bg-sky-900/45';
+                                  ? 'bg-blue-600 text-white font-medium'
+                                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white';
 
                               const taskIconTone = isTaskSelected
                                 ? visualState === 'completed'
@@ -1161,16 +1145,20 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 : visualState === 'completed'
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : visualState === 'in_progress'
-                                    ? 'text-amber-600 dark:text-amber-400'
+                                    ? 'text-amber-500 dark:text-amber-400'
                                     : 'text-sky-600 dark:text-sky-400';
 
                               const taskProgressTone = isTaskSelected
-                                ? 'text-blue-100'
-                                : visualState === 'completed'
-                                  ? 'text-emerald-700/85 dark:text-emerald-400/85'
+                                ? visualState === 'completed'
+                                  ? 'text-emerald-200'
                                   : visualState === 'in_progress'
-                                    ? 'text-amber-700/85 dark:text-amber-400/85'
-                                    : 'text-sky-700/80 dark:text-sky-400/80';
+                                    ? 'text-amber-200'
+                                    : 'text-sky-100'
+                                : visualState === 'completed'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : visualState === 'in_progress'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-sky-600 dark:text-sky-400';
 
                               return (
                                 <div
