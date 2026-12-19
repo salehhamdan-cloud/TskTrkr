@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, Plus, Repeat, Tag, Trash2, X } from 'lucide-react';
+import { Bookmark, CheckSquare, Plus, Repeat, SlidersHorizontal, Tag, Trash2, X } from 'lucide-react';
 import {
   FolderItem,
   LanguageCode,
@@ -78,6 +78,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
   const [recurrenceUnit, setRecurrenceUnit] =
     useState<RecurrenceCustomUnit>('days');
   const [selectedTags, setSelectedTags] = useState<TaskTag[]>([]);
+  const [simpleCompletion, setSimpleCompletion] = useState(false);
   const [todoDraft, setTodoDraft] = useState('');
   const [initialTodos, setInitialTodos] = useState<
     Array<{ title: string; subTodos?: string[] }>
@@ -116,6 +117,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       setRecurrenceFreq('none');
     }
     setSelectedTags(tpl.tags ? tpl.tags.map((tg) => ({ ...tg })) : []);
+    setSimpleCompletion(Boolean(tpl.simpleCompletion));
     setInitialTodos(
       tpl.todos.map((td) => ({
         title: td.title,
@@ -196,6 +198,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
       dueDate: dueDate || '2026-11-25',
       dueTime: dueTime || undefined,
       manualProgress: 0,
+      simpleCompletion: simpleCompletion || undefined,
       tags: selectedTags.length > 0 ? selectedTags : undefined,
       recurrence:
         recurrenceFreq !== 'none'
@@ -213,7 +216,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
                   : undefined,
             }
           : undefined,
-      todos: builtTodos,
+      todos: simpleCompletion ? [] : builtTodos,
       updates: [],
       attachments: [],
       createdAt: nowIso,
@@ -226,6 +229,7 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
     setDescription('');
     setRecurrenceFreq('none');
     setSelectedTags([]);
+    setSimpleCompletion(false);
     setTodoDraft('');
     setInitialTodos([]);
     onClose();
@@ -517,65 +521,109 @@ export const NewTaskModal: React.FC<NewTaskModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="new-task-todo-draft"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
-            >
-              {t.todoChecklistTitle} ({initialTodos.length})
+          {/* Completion Mode: With Progress (%) vs Simple Check (Done / Not Done) */}
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              {t.taskTrackingModeLabel}
             </label>
-            <div className="flex gap-2 mb-2">
-              <input
-                id="new-task-todo-draft"
-                type="text"
-                value={todoDraft}
-                onChange={(e) => setTodoDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddDraftTodo();
-                  }
-                }}
-                placeholder={t.todoInputPlaceholder}
-                className="flex-1 h-9 px-3 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-              />
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={handleAddDraftTodo}
-                className="h-9 px-3 bg-slate-100 dark:bg-slate-800 text-xs font-medium rounded-lg inline-flex items-center gap-1"
+                data-testid="new-task-mode-progress-btn"
+                aria-pressed={!simpleCompletion}
+                onClick={() => setSimpleCompletion(false)}
+                className={`h-9 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  !simpleCompletion
+                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
               >
-                <Plus className="w-3.5 h-3.5" />
-                {t.addTodoButton}
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.taskModeProgress}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="new-task-mode-simple-btn"
+                aria-pressed={simpleCompletion}
+                onClick={() => setSimpleCompletion(true)}
+                className={`h-9 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  simpleCompletion
+                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.taskModeSimpleCheck}</span>
               </button>
             </div>
-
-            {initialTodos.length > 0 && (
-              <ul className="space-y-1 max-h-28 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg p-2">
-                {initialTodos.map((item, idx) => (
-                  <li
-                    key={`${item.title}-${idx}`}
-                    className="flex items-center justify-between text-xs px-2 py-1 rounded bg-slate-50 dark:bg-slate-800/60"
-                  >
-                    <span className="truncate">
-                      {item.title}
-                      {item.subTodos && item.subTodos.length > 0
-                        ? ` (${item.subTodos.length} sub)`
-                        : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setInitialTodos((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="text-slate-400 hover:text-red-600 p-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            {simpleCompletion && (
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
+                {t.taskModeSimpleCheckHint}
+              </p>
             )}
           </div>
+
+          {!simpleCompletion && (
+            <div>
+              <label
+                htmlFor="new-task-todo-draft"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                {t.todoChecklistTitle} ({initialTodos.length})
+              </label>
+              <div className="flex gap-2 mb-2">
+                <input
+                  id="new-task-todo-draft"
+                  type="text"
+                  value={todoDraft}
+                  onChange={(e) => setTodoDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddDraftTodo();
+                    }
+                  }}
+                  placeholder={t.todoInputPlaceholder}
+                  className="flex-1 h-9 px-3 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddDraftTodo}
+                  className="h-9 px-3 bg-slate-100 dark:bg-slate-800 text-xs font-medium rounded-lg inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {t.addTodoButton}
+                </button>
+              </div>
+
+              {initialTodos.length > 0 && (
+                <ul className="space-y-1 max-h-28 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg p-2">
+                  {initialTodos.map((item, idx) => (
+                    <li
+                      key={`${item.title}-${idx}`}
+                      className="flex items-center justify-between text-xs px-2 py-1 rounded bg-slate-50 dark:bg-slate-800/60"
+                    >
+                      <span className="truncate">
+                        {item.title}
+                        {item.subTodos && item.subTodos.length > 0
+                          ? ` (${item.subTodos.length} sub)`
+                          : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInitialTodos((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-slate-400 hover:text-red-600 p-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
             <button

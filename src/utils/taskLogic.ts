@@ -171,12 +171,17 @@ export function searchWorkspace(
       const isTagMatch =
         milestoneTags.toLowerCase().includes(q) ||
         customTagLabels.toLowerCase().includes(q);
+      const progressTag = task.simpleCompletion
+        ? task.status === 'completed'
+          ? '✓'
+          : '☐'
+        : `${prog}%`;
       results.push({
         id: `task-${task.id}`,
         node: { type: 'task', id: task.id },
         type: 'task',
         title: displayTitle,
-        subtitle: `${prog}% · ${displayDesc || task.project}`,
+        subtitle: `${progressTag} · ${displayDesc || task.project}`,
         matchedField: isTagMatch ? 'tag' : 'task',
         priority: task.priority,
       });
@@ -209,8 +214,11 @@ export function getTaskTodoCounts(todos: TodoItem[]): { total: number; completed
  * Calculates the progress percentage (0 - 100) for a single task.
  */
 export function calculateTaskProgress(
-  task: Pick<TaskItem, 'todos' | 'manualProgress' | 'status'>
+  task: Pick<TaskItem, 'todos' | 'manualProgress' | 'status' | 'simpleCompletion'>
 ): number {
+  if (task.simpleCompletion) {
+    return task.status === 'completed' ? 100 : 0;
+  }
   if (task.todos.length > 0) {
     const { total, completed } = getTaskTodoCounts(task.todos);
     if (total > 0) {
@@ -234,6 +242,89 @@ export function deriveTaskStatus(
   if (progress === 0) return 'todo';
   if (currentStatus === 'review') return 'review';
   return 'in_progress';
+}
+
+/**
+ * Toggles a task between completed (Done) and to-do (Not Done),
+ * spawning the next recurring occurrence when completing a recurring task.
+ */
+export function toggleTaskDone(
+  state: WorkspaceState,
+  taskId: string,
+  nowIso = new Date().toISOString()
+): { state: WorkspaceState; toggledTask?: TaskItem; spawnedTask?: TaskItem } {
+  const target = state.tasks.find((t) => t.id === taskId);
+  if (!target) return { state };
+
+  const isCurrentlyDone =
+    target.status === 'completed' ||
+    (!target.simpleCompletion && calculateTaskProgress(target) === 100);
+
+  if (!isCurrentlyDone) {
+    if (target.recurrence && target.recurrence.frequency !== 'none') {
+      const res = completeAndSpawnRecurringTask(state, taskId, nowIso);
+      const completed = res.state.tasks.find((t) => t.id === taskId);
+      return {
+        state: res.state,
+        toggledTask: completed,
+        spawnedTask: res.spawnedTask,
+      };
+    }
+
+    const updatedTodos =
+      !target.simpleCompletion && target.todos.length > 0
+        ? target.todos.map((td) => ({
+            ...td,
+            completed: true,
+            subTodos: td.subTodos
+              ? td.subTodos.map((s) => ({ ...s, completed: true }))
+              : undefined,
+          }))
+        : target.todos;
+
+    const updatedTask: TaskItem = {
+      ...target,
+      status: 'completed',
+      manualProgress: 100,
+      todos: updatedTodos,
+      updatedAt: nowIso,
+    };
+
+    return {
+      state: {
+        ...state,
+        tasks: state.tasks.map((t) => (t.id === taskId ? updatedTask : t)),
+      },
+      toggledTask: updatedTask,
+    };
+  }
+
+  const resetTodos =
+    !target.simpleCompletion && target.todos.length > 0
+      ? target.todos.map((td) => ({
+          ...td,
+          completed: false,
+          subTodos: td.subTodos
+            ? td.subTodos.map((s) => ({ ...s, completed: false }))
+            : undefined,
+        }))
+      : target.todos;
+
+  const reopenedTask: TaskItem = {
+    ...target,
+    status: 'todo',
+    manualProgress: 0,
+    todos: resetTodos,
+    updatedAt: nowIso,
+  };
+
+  return {
+    state: {
+      ...state,
+      tasks: state.tasks.map((t) => (t.id === taskId ? reopenedTask : t)),
+    },
+    toggledTask: reopenedTask,
+  };
 }
 
 /**
@@ -387,11 +478,14 @@ export function addTodoToTask(
     todos: updatedTodos,
     manualProgress: task.manualProgress,
     status: task.status,
+    simpleCompletion: task.simpleCompletion,
   });
   return {
     ...task,
     todos: updatedTodos,
-    status: deriveTaskStatus(task.status, nextProgress),
+    status: task.simpleCompletion
+      ? task.status
+      : deriveTaskStatus(task.status, nextProgress),
     updatedAt: nowIso,
   };
 }
@@ -512,11 +606,14 @@ export function toggleTodoInTask(
     todos: updatedTodos,
     manualProgress: task.manualProgress,
     status: task.status,
+    simpleCompletion: task.simpleCompletion,
   });
   return {
     ...task,
     todos: updatedTodos,
-    status: deriveTaskStatus(task.status, nextProgress),
+    status: task.simpleCompletion
+      ? task.status
+      : deriveTaskStatus(task.status, nextProgress),
     updatedAt: nowIso,
   };
 }
@@ -556,12 +653,15 @@ export function addSubTodoToTask(
     todos: updatedTodos,
     manualProgress: task.manualProgress,
     status: task.status,
+    simpleCompletion: task.simpleCompletion,
   });
 
   return {
     ...task,
     todos: updatedTodos,
-    status: deriveTaskStatus(task.status, nextProgress),
+    status: task.simpleCompletion
+      ? task.status
+      : deriveTaskStatus(task.status, nextProgress),
     updatedAt: nowIso,
   };
 }
@@ -594,12 +694,15 @@ export function toggleSubTodoInTask(
     todos: updatedTodos,
     manualProgress: task.manualProgress,
     status: task.status,
+    simpleCompletion: task.simpleCompletion,
   });
 
   return {
     ...task,
     todos: updatedTodos,
-    status: deriveTaskStatus(task.status, nextProgress),
+    status: task.simpleCompletion
+      ? task.status
+      : deriveTaskStatus(task.status, nextProgress),
     updatedAt: nowIso,
   };
 }
@@ -657,12 +760,15 @@ export function removeSubTodoFromTask(
     todos: updatedTodos,
     manualProgress: task.manualProgress,
     status: task.status,
+    simpleCompletion: task.simpleCompletion,
   });
 
   return {
     ...task,
     todos: updatedTodos,
-    status: deriveTaskStatus(task.status, nextProgress),
+    status: task.simpleCompletion
+      ? task.status
+      : deriveTaskStatus(task.status, nextProgress),
     updatedAt: nowIso,
   };
 }
@@ -680,11 +786,14 @@ export function removeTodoFromTask(
     todos: updatedTodos,
     manualProgress: task.manualProgress,
     status: task.status,
+    simpleCompletion: task.simpleCompletion,
   });
   return {
     ...task,
     todos: updatedTodos,
-    status: deriveTaskStatus(task.status, nextProgress),
+    status: task.simpleCompletion
+      ? task.status
+      : deriveTaskStatus(task.status, nextProgress),
     updatedAt: nowIso,
   };
 }
@@ -1424,11 +1533,14 @@ export function restoreTrashItem(
           todos: nextTodos,
           manualProgress: t.manualProgress,
           status: t.status,
+          simpleCompletion: t.simpleCompletion,
         });
         return {
           ...t,
           todos: nextTodos,
-          status: deriveTaskStatus(t.status, nextProg),
+          status: t.simpleCompletion
+            ? t.status
+            : deriveTaskStatus(t.status, nextProg),
           updatedAt: nowIso,
         };
       }),
@@ -1451,11 +1563,14 @@ export function restoreTrashItem(
           todos: nextTodos,
           manualProgress: t.manualProgress,
           status: t.status,
+          simpleCompletion: t.simpleCompletion,
         });
         return {
           ...t,
           todos: nextTodos,
-          status: deriveTaskStatus(t.status, nextProg),
+          status: t.simpleCompletion
+            ? t.status
+            : deriveTaskStatus(t.status, nextProg),
           updatedAt: nowIso,
         };
       }),
@@ -2260,6 +2375,7 @@ export function completeAndSpawnRecurringTask(
           dueDate: nextDueDate,
           dueTime: target.dueTime,
           manualProgress: 0,
+          simpleCompletion: target.simpleCompletion,
           pinned: target.pinned,
           tags: target.tags ? [...target.tags] : undefined,
           recurrence: { ...target.recurrence },
@@ -2350,6 +2466,7 @@ export function createTemplateFromTask(
     name,
     description: task.description,
     priority: task.priority,
+    simpleCompletion: task.simpleCompletion,
     tags: task.tags ? task.tags.map((tg) => ({ ...tg })) : undefined,
     recurrence: task.recurrence ? { ...task.recurrence } : undefined,
     todos: task.todos.map((td) => ({
@@ -2415,6 +2532,7 @@ export function instantiateTaskFromTemplate(
     dueDate,
     dueTime: dueTime || undefined,
     manualProgress: 0,
+    simpleCompletion: template.simpleCompletion,
     tags: template.tags ? template.tags.map((tg) => ({ ...tg })) : undefined,
     recurrence: template.recurrence ? { ...template.recurrence } : undefined,
     todos,
@@ -2677,7 +2795,11 @@ export function buildTasksCsvReport(
       task.title,
       task.status,
       task.priority,
-      progress,
+      task.simpleCompletion
+        ? task.status === 'completed'
+          ? 'Done'
+          : 'Not Done'
+        : progress,
       task.dueDate || '',
       task.dueTime || '',
       recurrenceStr,

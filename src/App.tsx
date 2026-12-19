@@ -82,6 +82,7 @@ import {
   togglePinProject,
   togglePinTask,
   toggleSubTodoInTask,
+  toggleTaskDone,
   toggleTodoInTask,
   updateFolder,
   updateProject,
@@ -576,6 +577,7 @@ export default function App() {
         | 'status'
         | 'priority'
         | 'manualProgress'
+        | 'simpleCompletion'
         | 'dueDate'
         | 'dueTime'
         | 'title'
@@ -630,7 +632,11 @@ export default function App() {
             patch.description !== undefined ? undefined : tsk.localizedDescription,
           updatedAt: new Date().toISOString(),
         };
-        if (patch.manualProgress !== undefined && updated.todos.length === 0) {
+        if (
+          !updated.simpleCompletion &&
+          patch.manualProgress !== undefined &&
+          updated.todos.length === 0
+        ) {
           updated.status = deriveTaskStatus(updated.status, patch.manualProgress);
         }
         updatedTaskTitle = resolveLocalizedText(
@@ -657,6 +663,47 @@ export default function App() {
           targetNode: { type: 'task', id: taskId },
         }
       );
+    });
+  };
+
+  const handleToggleTaskDone = (taskId: string) => {
+    commitWorkspace((prev) => {
+      const res = toggleTaskDone(prev, taskId);
+      if (!res.toggledTask) return prev;
+      const taskTitle = resolveLocalizedText(
+        res.toggledTask.title,
+        res.toggledTask.localizedTitle,
+        lang
+      );
+
+      if (res.spawnedTask) {
+        showToast(
+          t.recurringNextSpawnedToast,
+          `${taskTitle} (${res.spawnedTask.dueDate})`,
+          { type: 'task', id: res.spawnedTask.id }
+        );
+        return appendNotification(res.state, {
+          category: 'reminder',
+          section: 'task',
+          title: t.recurringNextSpawnedToast,
+          message: `${taskTitle} — ${t.dueDateLabel}: ${res.spawnedTask.dueDate}`,
+          targetNode: { type: 'task', id: res.spawnedTask.id },
+        });
+      }
+
+      const statusText =
+        res.toggledTask.status === 'completed'
+          ? t.taskStatusDoneShort
+          : t.taskStatusNotDoneShort;
+      const notifTitle = `${t.notifUpdatedLabel}: ${statusText}`;
+      showToast(notifTitle, taskTitle, { type: 'task', id: taskId });
+      return appendNotification(res.state, {
+        category: 'change',
+        section: 'task',
+        title: notifTitle,
+        message: taskTitle,
+        targetNode: { type: 'task', id: taskId },
+      });
     });
   };
 
@@ -1920,6 +1967,7 @@ export default function App() {
               onDeleteTask={handleDeleteTask}
               onTogglePinProject={handleTogglePinProject}
               onTogglePinTask={handleTogglePinTask}
+              onToggleTaskDone={handleToggleTaskDone}
             />
           </div>
         </div>
@@ -1992,6 +2040,7 @@ export default function App() {
                   onDeleteTask={handleDeleteTask}
                   onTogglePinProject={handleTogglePinProject}
                   onTogglePinTask={handleTogglePinTask}
+                  onToggleTaskDone={handleToggleTaskDone}
                 />
               </div>
             </div>
@@ -2149,6 +2198,7 @@ export default function App() {
               onDeleteTask={handleDeleteTask}
               onTogglePinProject={handleTogglePinProject}
               onTogglePinTask={handleTogglePinTask}
+              onToggleTaskDone={handleToggleTaskDone}
               onBatchUpdateTasks={handleBatchUpdateTasks}
               onBatchDeleteTasks={handleBatchDeleteTasks}
             />
@@ -2192,6 +2242,7 @@ export default function App() {
               onDeleteAttachment={handleDeleteAttachment}
               onAnnotatePhoto={handleAnnotatePhoto}
               onUpdateTaskMeta={handleUpdateTaskMeta}
+              onToggleTaskDone={handleToggleTaskDone}
               onMoveTask={(taskId) =>
                 setMoveModalTarget({ type: 'task', taskId })
               }

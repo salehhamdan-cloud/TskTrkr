@@ -34,6 +34,17 @@ export interface TranslationDictionary {
   manualProgressLabel: string;
   autoSyncedFromTodos: string;
   manualProgressHint: string;
+  taskTrackingModeLabel: string;
+  taskModeProgress: string;
+  taskModeSimpleCheck: string;
+  taskModeSimpleCheckHint: string;
+  markTaskDoneButton: string;
+  markTaskNotDoneButton: string;
+  taskStatusDoneShort: string;
+  taskStatusNotDoneShort: string;
+  sidebarLegendNew: string;
+  sidebarLegendInProgress: string;
+  sidebarLegendDone: string;
   statusLabel: string;
   priorityLabel: string;
   dueDateLabel: string;
@@ -538,6 +549,17 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     manualProgressLabel: 'Manual Progress Override',
     autoSyncedFromTodos: 'Automatically calculated from completed to-do checklist items',
     manualProgressHint: 'Adjust slider or add to-do items below for automatic progress',
+    taskTrackingModeLabel: 'Completion Mode',
+    taskModeProgress: 'With Progress (%)',
+    taskModeSimpleCheck: 'Simple Check (Done / Not Done)',
+    taskModeSimpleCheckHint: 'No progress bar — just check when done',
+    markTaskDoneButton: 'Mark as Done',
+    markTaskNotDoneButton: 'Mark as Not Done',
+    taskStatusDoneShort: 'Done',
+    taskStatusNotDoneShort: 'Not Done',
+    sidebarLegendNew: 'New',
+    sidebarLegendInProgress: 'In Progress',
+    sidebarLegendDone: 'Done',
     statusLabel: 'Status',
     priorityLabel: 'Priority',
     dueDateLabel: 'Due Date',
@@ -1027,6 +1049,17 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     manualProgressLabel: 'تحديد نسبة الإنجاز يدوياً',
     autoSyncedFromTodos: 'تُحسب تلقائياً من عناصر قائمة المهام الفرعية المنجزة',
     manualProgressHint: 'حرك المؤشر أو أضف عناصر مهام فرعية لحساب التقدم تلقائياً',
+    taskTrackingModeLabel: 'نوع التتبع',
+    taskModeProgress: 'مع نسبة تقدم (%)',
+    taskModeSimpleCheck: 'تحديد بسيط (منجزة / غير منجزة)',
+    taskModeSimpleCheckHint: 'بدون شريط تقدم — فقط ضع علامة عند الانتهاء',
+    markTaskDoneButton: 'تحديد كمنجزة',
+    markTaskNotDoneButton: 'تحديد كغير منجزة',
+    taskStatusDoneShort: 'منجزة',
+    taskStatusNotDoneShort: 'غير منجزة',
+    sidebarLegendNew: 'جديدة',
+    sidebarLegendInProgress: 'قيد التنفيذ',
+    sidebarLegendDone: 'منجزة',
     statusLabel: 'الحالة',
     priorityLabel: 'الأولوية',
     dueDateLabel: 'تاريخ الاستحقاق',
@@ -1516,6 +1549,17 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     manualProgressLabel: 'אחוז התקדמות ידני',
     autoSyncedFromTodos: 'מחושב אוטומטית מפריטי רשימת המטלות שהושלמו',
     manualProgressHint: 'הזז את המחוון או הוסף תתי-משימות לחישוב אוטומטי',
+    taskTrackingModeLabel: 'אופן מעקב',
+    taskModeProgress: 'עם אחוז התקדמות (%)',
+    taskModeSimpleCheck: 'סימון פשוט (בוצע / לא בוצע)',
+    taskModeSimpleCheckHint: 'ללא מד התקדמות — רק לסמן שבוצע',
+    markTaskDoneButton: 'סמן כבוצע',
+    markTaskNotDoneButton: 'סמן כלא בוצע',
+    taskStatusDoneShort: 'בוצע',
+    taskStatusNotDoneShort: 'לא בוצע',
+    sidebarLegendNew: 'חדש',
+    sidebarLegendInProgress: 'בתהליך',
+    sidebarLegendDone: 'הושלם',
     statusLabel: 'סטטוס',
     priorityLabel: 'עדיפות',
     dueDateLabel: 'תאריך יעד',

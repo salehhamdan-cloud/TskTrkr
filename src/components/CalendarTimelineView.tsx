@@ -565,7 +565,13 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
               <span>{groupLabel}</span>
             </span>
           )}
-          <span>{prog}%</span>
+          <span>
+            {task.simpleCompletion
+              ? task.status === 'completed'
+                ? t.taskStatusDoneShort
+                : t.taskStatusNotDoneShort
+              : `${prog}%`}
+          </span>
           <span>·</span>
           <span>{getPriorityLabel(task.priority, t)}</span>
           {task.dueTime && (
@@ -1247,7 +1253,13 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10px] font-mono opacity-85">
-                            <span>{prog}%</span>
+                            <span>
+                              {task.simpleCompletion
+                                ? task.status === 'completed'
+                                  ? t.taskStatusDoneShort
+                                  : t.taskStatusNotDoneShort
+                                : `${prog}%`}
+                            </span>
                             <span>·</span>
                             <span>{getPriorityLabel(task.priority, t)}</span>
                             {task.dueTime && (

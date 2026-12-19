@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Square,
   Tag,
   Trash2,
   X,
@@ -86,6 +87,7 @@ interface ProjectDetailViewProps {
   onDuplicateTask?: (taskId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
+  onToggleTaskDone?: (taskId: string) => void;
   onBatchUpdateTasks?: (
     taskIds: string[],
     patch: {
@@ -101,7 +103,13 @@ interface ProjectDetailViewProps {
     patch: Partial<
       Pick<
         TaskItem,
-        'title' | 'description' | 'status' | 'priority' | 'dueDate' | 'recurrence'
+        | 'title'
+        | 'description'
+        | 'status'
+        | 'priority'
+        | 'dueDate'
+        | 'recurrence'
+        | 'simpleCompletion'
       >
     >
   ) => void;
@@ -126,6 +134,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onDuplicateTask,
   onTogglePinProject,
   onTogglePinTask,
+  onToggleTaskDone,
   onBatchUpdateTasks,
   onBatchDeleteTasks,
   onUpdateTaskMeta,
@@ -1228,6 +1237,46 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             <ChevronDown className="w-4 h-4" />
                           )}
                         </button>
+                        {task.simpleCompletion && (
+                          <button
+                            type="button"
+                            data-testid={`project-simple-toggle-${task.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onToggleTaskDone) {
+                                onToggleTaskDone(task.id);
+                              } else {
+                                onUpdateTaskMeta(task.id, {
+                                  status:
+                                    task.status === 'completed'
+                                      ? 'todo'
+                                      : 'completed',
+                                });
+                              }
+                            }}
+                            title={
+                              task.status === 'completed'
+                                ? t.markTaskNotDoneButton
+                                : t.markTaskDoneButton
+                            }
+                            aria-label={
+                              task.status === 'completed'
+                                ? t.markTaskNotDoneButton
+                                : t.markTaskDoneButton
+                            }
+                            className={`mt-1 p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                              task.status === 'completed'
+                                ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+                                : 'text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {task.status === 'completed' ? (
+                              <CheckSquare className="w-5 h-5" />
+                            ) : (
+                              <Square className="w-5 h-5" />
+                            )}
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-testid={`open-task-btn-${task.id}`}
@@ -1256,13 +1305,33 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             {collapsedTasks[task.id] && (
                               <>
                                 <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
-                                  {prog}%
-                                </span>
+                                {task.simpleCompletion ? (
+                                  <span
+                                    className={`font-semibold ${
+                                      task.status === 'completed'
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-slate-500 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {task.status === 'completed'
+                                      ? t.taskStatusDoneShort
+                                      : t.taskStatusNotDoneShort}
+                                  </span>
+                                ) : (
+                                  <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                                    {prog}%
+                                  </span>
+                                )}
                               </>
                             )}
                           </div>
-                          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                          <h3
+                            className={`text-base font-bold group-hover:text-blue-600 dark:group-hover:text-blue-400 ${
+                              task.simpleCompletion && task.status === 'completed'
+                                ? 'line-through text-emerald-700/80 dark:text-emerald-400/80'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
                             {taskTitle}
                           </h3>
                           {task.tags && task.tags.length > 0 && (
@@ -1365,35 +1434,64 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Progress bar + summary counters (collapsible) */}
+                    {/* Progress bar or simple check summary + counters (collapsible) */}
                     {!collapsedTasks[task.id] && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectNode({ type: 'task', id: task.id })}
-                        className="w-full text-start pt-3 border-t border-slate-100 dark:border-slate-800 cursor-pointer"
-                      >
-                        <div className="flex items-center justify-between text-xs mb-1.5">
-                          <span className="text-slate-600 dark:text-slate-400">
-                            {t.progressLabel}
-                          </span>
-                          <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                            {prog}% ({doneTodos}/{task.todos.length} {t.itemsCount})
-                          </span>
-                        </div>
-                        <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
-                          <div
-                            className={`h-full origin-left rtl:origin-right transition-transform duration-150 ${
-                              prog === 100 ? 'bg-emerald-600' : 'bg-blue-600'
-                            }`}
-                            style={{ transform: `scaleX(${prog / 100})` }}
-                          />
-                        </div>
+                      <div className="w-full text-start pt-3 border-t border-slate-100 dark:border-slate-800">
+                        {!task.simpleCompletion && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectNode({ type: 'task', id: task.id })}
+                            className="w-full text-start cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between text-xs mb-1.5">
+                              <span className="text-slate-600 dark:text-slate-400">
+                                {t.progressLabel}
+                              </span>
+                              <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                                {prog}% ({doneTodos}/{task.todos.length} {t.itemsCount})
+                              </span>
+                            </div>
+                            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
+                              <div
+                                className={`h-full origin-left rtl:origin-right transition-transform duration-150 ${
+                                  prog === 100 ? 'bg-emerald-600' : 'bg-blue-600'
+                                }`}
+                                style={{ transform: `scaleX(${prog / 100})` }}
+                              />
+                            </div>
+                          </button>
+                        )}
 
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                          <span className="inline-flex items-center gap-1">
-                            <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
-                            {doneTodos}/{task.todos.length} {t.itemsCount}
-                          </span>
+                        <button
+                          type="button"
+                          onClick={() => onSelectNode({ type: 'task', id: task.id })}
+                          className="w-full text-start flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums cursor-pointer"
+                        >
+                          {task.simpleCompletion ? (
+                            <span
+                              className={`inline-flex items-center gap-1 font-sans font-semibold ${
+                                task.status === 'completed'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {task.status === 'completed' ? (
+                                <CheckSquare className="w-3.5 h-3.5" />
+                              ) : (
+                                <Square className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {task.status === 'completed'
+                                  ? t.taskStatusDoneShort
+                                  : t.taskStatusNotDoneShort}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
+                              {doneTodos}/{task.todos.length} {t.itemsCount}
+                            </span>
+                          )}
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1">
                             <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
@@ -1417,8 +1515,8 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                               </span>
                             </>
                           )}
-                        </div>
-                      </button>
+                        </button>
+                      </div>
                     )}
                   </>
                 )}

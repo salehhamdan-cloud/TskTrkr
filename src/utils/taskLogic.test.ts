@@ -32,6 +32,7 @@ import {
   reorderTodosInTask,
   resolveFilePreviewKind,
   searchWorkspace,
+  toggleTaskDone,
   toggleTodoInTask,
   updateFolder,
   updateProject,
@@ -1785,6 +1786,69 @@ test('automatic backup payload includes all settings (language, theme, password,
     email: 'saleh@masar.example',
     logoDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
   });
+});
+
+test('simpleCompletion tasks report 0/100 progress, toggle cleanly via toggleTaskDone, and preserve mode on duplicate and recurring spawn', () => {
+  const simpleTask = makeMockTask({
+    id: 'tsk-simple-1',
+    title: 'Lock Main Gate',
+    status: 'todo',
+    manualProgress: 45,
+    simpleCompletion: true,
+    todos: [],
+    recurrence: { frequency: 'weekly' },
+    dueDate: '2026-12-01',
+  });
+
+  // Simple task progress is strictly 0 when not completed and 100 when completed
+  assert.equal(calculateTaskProgress(simpleTask), 0);
+
+  const state: WorkspaceState = {
+    folders: [{ id: 'fld-1', name: 'Site', createdAt: '2026-11-01T00:00:00Z' }],
+    projects: [
+      {
+        id: 'prj-1',
+        folderId: 'fld-1',
+        name: 'Daily Checks',
+        description: '',
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+    ],
+    tasks: [simpleTask],
+  };
+
+  // Search subtitle shows checkbox indicator instead of percentage
+  const searchBefore = searchWorkspace(state, 'Lock Main Gate', 'en');
+  assert.equal(searchBefore.length, 1);
+  assert.equal(searchBefore[0].subtitle.startsWith('☐'), true);
+
+  // Duplicate preserves simpleCompletion
+  const dupRes = duplicateTask(state, 'tsk-simple-1');
+  assert.ok(dupRes.duplicatedTask);
+  assert.equal(dupRes.duplicatedTask?.simpleCompletion, true);
+
+  // Toggle Done marks completed AND spawns next recurring simple task
+  const doneRes = toggleTaskDone(state, 'tsk-simple-1', '2026-12-01T10:00:00Z');
+  assert.equal(doneRes.toggledTask?.status, 'completed');
+  assert.equal(calculateTaskProgress(doneRes.toggledTask!), 100);
+  assert.ok(doneRes.spawnedTask);
+  assert.equal(doneRes.spawnedTask?.simpleCompletion, true);
+  assert.equal(doneRes.spawnedTask?.dueDate, '2026-12-08');
+  assert.equal(doneRes.spawnedTask?.status, 'todo');
+
+  // Search subtitle now shows checkmark for completed simple task
+  const searchAfter = searchWorkspace(doneRes.state, 'Lock Main Gate', 'en');
+  assert.equal(
+    searchAfter.some(
+      (r) => r.node.type === 'task' && r.node.id === 'tsk-simple-1' && r.subtitle.startsWith('✓')
+    ),
+    true
+  );
+
+  // Toggle again reopens simple task to todo
+  const reopenRes = toggleTaskDone(doneRes.state, 'tsk-simple-1', '2026-12-01T11:00:00Z');
+  assert.equal(reopenRes.toggledTask?.status, 'todo');
+  assert.equal(calculateTaskProgress(reopenRes.toggledTask!), 0);
 });
 
 

@@ -115,6 +115,7 @@ export interface TaskItem {
   dueDate: string; // YYYY-MM-DD
   dueTime?: string; // HH:mm optional reminder time
   manualProgress: number; // Used when todos is empty (0-100)
+  simpleCompletion?: boolean; // When true, task uses a simple Done / Not Done check without progress %
   pinned?: boolean;
   tags?: TaskTag[];
   recurrence?: TaskRecurrenceRule;
@@ -130,6 +131,7 @@ export interface TaskTemplate {
   name: string;
   description: string;
   priority: TaskPriority;
+  simpleCompletion?: boolean;
   tags?: TaskTag[];
   recurrence?: TaskRecurrenceRule;
   todos: Array<{

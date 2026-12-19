@@ -9,6 +9,7 @@ import {
   Calendar,
   Camera,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -26,6 +27,7 @@ import {
   Plus,
   Repeat,
   SlidersHorizontal,
+  Square,
   Tag,
   Trash2,
   Upload,
@@ -136,6 +138,7 @@ interface TaskDetailPanelProps {
         | 'status'
         | 'priority'
         | 'manualProgress'
+        | 'simpleCompletion'
         | 'dueDate'
         | 'dueTime'
         | 'title'
@@ -146,6 +149,7 @@ interface TaskDetailPanelProps {
       >
     >
   ) => void;
+  onToggleTaskDone?: (taskId: string) => void;
   onMoveTask?: (taskId: string) => void;
   onDuplicateTask?: (taskId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
@@ -204,6 +208,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onDeleteAttachment,
   onAnnotatePhoto,
   onUpdateTaskMeta,
+  onToggleTaskDone,
   onMoveTask,
   onDuplicateTask,
   onTogglePinTask,
@@ -852,24 +857,52 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
         {/* Body Sections */}
         <div className="p-3.5 sm:p-6 space-y-5 sm:space-y-6">
-          {/* SECTION 1: TASK PROGRESS BAR & STATUS / PRIORITY / DUE DATE */}
+          {/* SECTION 1: SIMPLE CHECK OR TASK PROGRESS BAR & STATUS / PRIORITY / DUE DATE */}
           <section
             aria-labelledby="task-progress-heading"
             className="bg-slate-50/90 dark:bg-slate-800/40 p-3.5 sm:p-4 rounded-xl border border-slate-200 dark:border-slate-700/80"
           >
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div>
-                <h2
-                  id="task-progress-heading"
-                  className="text-sm font-semibold text-slate-900 dark:text-slate-100"
-                >
-                  {t.progressLabel}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {task.todos.length > 0 ? t.autoSyncedFromTodos : t.manualProgressHint}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
+            {task.simpleCompletion ? (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 ${
+                  showTaskEditSection ? 'mb-4' : ''
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    data-testid="detail-simple-done-toggle"
+                    onClick={() => {
+                      if (onToggleTaskDone) {
+                        onToggleTaskDone(task.id);
+                      } else {
+                        onUpdateTaskMeta(task.id, {
+                          status: task.status === 'completed' ? 'todo' : 'completed',
+                          manualProgress: task.status === 'completed' ? 0 : 100,
+                        });
+                      }
+                    }}
+                    className={`h-11 px-4 rounded-xl border-2 text-sm font-bold inline-flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      task.status === 'completed'
+                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50'
+                        : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300'
+                    }`}
+                  >
+                    {task.status === 'completed' ? (
+                      <CheckSquare className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    ) : (
+                      <Square className="w-5 h-5 text-slate-400 dark:text-slate-500 shrink-0" />
+                    )}
+                    <span id="task-progress-heading">
+                      {task.status === 'completed'
+                        ? t.taskStatusDoneShort
+                        : t.markTaskDoneButton}
+                    </span>
+                  </button>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
+                    {t.taskModeSimpleCheckHint}
+                  </p>
+                </div>
                 <button
                   type="button"
                   data-testid="toggle-task-edit-section-btn"
@@ -877,7 +910,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                   title={t.toggleTaskEditSection}
                   aria-label={t.toggleTaskEditSection}
                   aria-expanded={showTaskEditSection}
-                  className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                     showTaskEditSection
                       ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
                       : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -885,29 +918,62 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                 </button>
-                <div className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                  {progress}%
-                </div>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div>
+                    <h2
+                      id="task-progress-heading"
+                      className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                    >
+                      {t.progressLabel}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {task.todos.length > 0 ? t.autoSyncedFromTodos : t.manualProgressHint}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="toggle-task-edit-section-btn"
+                      onClick={() => setIsProgressEditExpanded((prev) => !prev)}
+                      title={t.toggleTaskEditSection}
+                      aria-label={t.toggleTaskEditSection}
+                      aria-expanded={showTaskEditSection}
+                      className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                        showTaskEditSection
+                          ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                      {progress}%
+                    </div>
+                  </div>
+                </div>
 
-            <div
-              className={`w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden ${
-                showTaskEditSection ? 'mb-4' : ''
-              }`}
-              role="progressbar"
-              aria-valuenow={progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={t.progressLabel}
-            >
-              <div
-                className={`h-full transition-transform duration-150 origin-left rtl:origin-right ${
-                  progress === 100 ? 'bg-emerald-600' : 'bg-blue-600'
-                }`}
-                style={{ transform: `scaleX(${progress / 100})` }}
-              />
-            </div>
+                <div
+                  className={`w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden ${
+                    showTaskEditSection ? 'mb-4' : ''
+                  }`}
+                  role="progressbar"
+                  aria-valuenow={progress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={t.progressLabel}
+                >
+                  <div
+                    className={`h-full transition-transform duration-150 origin-left rtl:origin-right ${
+                      progress === 100 ? 'bg-emerald-600' : 'bg-blue-600'
+                    }`}
+                    style={{ transform: `scaleX(${progress / 100})` }}
+                  />
+                </div>
+              </>
+            )}
 
             {showTaskEditSection && (
               <>
@@ -1206,7 +1272,48 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             </div>
 
-            {task.todos.length === 0 && (
+            {/* Completion Mode Switcher */}
+            <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-700/60">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                {t.taskTrackingModeLabel}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="detail-mode-progress-btn"
+                  aria-pressed={!task.simpleCompletion}
+                  onClick={() =>
+                    onUpdateTaskMeta(task.id, { simpleCompletion: false })
+                  }
+                  className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    !task.simpleCompletion
+                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t.taskModeProgress}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="detail-mode-simple-btn"
+                  aria-pressed={Boolean(task.simpleCompletion)}
+                  onClick={() =>
+                    onUpdateTaskMeta(task.id, { simpleCompletion: true })
+                  }
+                  className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    task.simpleCompletion
+                      ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t.taskModeSimpleCheck}</span>
+                </button>
+              </div>
+            </div>
+
+            {!task.simpleCompletion && task.todos.length === 0 && (
               <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-700/60">
                 <label
                   htmlFor="manual-progress-slider"

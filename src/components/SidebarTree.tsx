@@ -21,6 +21,7 @@ import {
   Pin,
   Plus,
   Settings,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -65,7 +66,27 @@ interface SidebarTreeProps {
   onReorderTasks?: (sourceTaskId: string, targetTaskId: string) => void;
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
+  onToggleTaskDone?: (taskId: string) => void;
   onDeleteTask: (taskId: string) => void;
+}
+
+type SidebarTaskVisualState = 'completed' | 'in_progress' | 'new';
+
+function getSidebarTaskVisualState(
+  task: TaskItem,
+  prog: number
+): SidebarTaskVisualState {
+  if (task.status === 'completed' || (!task.simpleCompletion && prog === 100)) {
+    return 'completed';
+  }
+  if (
+    task.status === 'in_progress' ||
+    task.status === 'review' ||
+    (!task.simpleCompletion && prog > 0)
+  ) {
+    return 'in_progress';
+  }
+  return 'new';
 }
 
 export const SidebarTree: React.FC<SidebarTreeProps> = ({
@@ -96,6 +117,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   onReorderTasks,
   onTogglePinProject,
   onTogglePinTask,
+  onToggleTaskDone,
   onDeleteTask,
 }) => {
   const pinnedProjects = projects.filter((p) => p.pinned);
@@ -434,29 +456,78 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             const title = resolveLocalizedText(tsk.title, tsk.localizedTitle, lang);
             const active =
               selectedNode.type === 'task' && selectedNode.id === tsk.id;
+            const prog = calculateTaskProgress(tsk);
+            const visualState = getSidebarTaskVisualState(tsk, prog);
+            const isDone = visualState === 'completed';
+            const pinnedRowTone = active
+              ? visualState === 'completed'
+                ? 'border-s-[3px] border-emerald-300 bg-blue-600 text-white font-semibold'
+                : visualState === 'in_progress'
+                  ? 'border-s-[3px] border-amber-300 bg-blue-600 text-white font-semibold'
+                  : 'border-s-[3px] border-sky-200 bg-blue-600 text-white font-semibold'
+              : visualState === 'completed'
+                ? 'border-s-[3px] border-emerald-500 bg-emerald-50/75 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50'
+                : visualState === 'in_progress'
+                  ? 'border-s-[3px] border-amber-500 bg-amber-50/80 dark:bg-amber-950/35 text-amber-950 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50'
+                  : 'border-s-[3px] border-sky-500 bg-sky-50/65 dark:bg-sky-950/30 text-slate-800 dark:text-slate-200 hover:bg-sky-100/75 dark:hover:bg-sky-900/45';
+            const pinnedIconTone = active
+              ? visualState === 'completed'
+                ? 'text-emerald-200'
+                : visualState === 'in_progress'
+                  ? 'text-amber-200'
+                  : 'text-sky-100'
+              : visualState === 'completed'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : visualState === 'in_progress'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-sky-600 dark:text-sky-400';
+
             return (
               <div
                 key={`pin-tsk-${tsk.id}`}
-                className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-xs ${
-                  active
-                    ? 'bg-blue-600 text-white font-semibold'
-                    : 'text-slate-700 dark:text-slate-200 hover:bg-amber-100/60 dark:hover:bg-slate-800'
-                }`}
+                className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-xs transition-colors ${pinnedRowTone}`}
               >
-                <button
-                  type="button"
-                  onClick={() => onSelectNode({ type: 'task', id: tsk.id })}
-                  className="flex items-center gap-1.5 min-w-0 flex-1 text-start truncate cursor-pointer"
-                >
-                  <CheckSquare className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                  <span className="truncate">{title}</span>
-                </button>
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  {tsk.simpleCompletion && onToggleTaskDone ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleTaskDone(tsk.id);
+                      }}
+                      title={isDone ? t.markTaskNotDoneButton : t.markTaskDoneButton}
+                      aria-label={isDone ? t.markTaskNotDoneButton : t.markTaskDoneButton}
+                      className={`shrink-0 p-0.5 -m-0.5 rounded hover:opacity-80 cursor-pointer ${pinnedIconTone}`}
+                    >
+                      {isDone ? (
+                        <CheckSquare className="w-3.5 h-3.5" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  ) : isDone ? (
+                    <CheckSquare className={`w-3.5 h-3.5 shrink-0 ${pinnedIconTone}`} />
+                  ) : (
+                    <Square className={`w-3.5 h-3.5 shrink-0 ${pinnedIconTone}`} />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onSelectNode({ type: 'task', id: tsk.id })}
+                    className="min-w-0 flex-1 text-start truncate cursor-pointer"
+                  >
+                    <span className="truncate">{title}</span>
+                  </button>
+                </div>
                 {onTogglePinTask && (
                   <button
                     type="button"
                     onClick={() => onTogglePinTask(tsk.id)}
                     title={t.unpinItemButton}
-                    className="p-0.5 rounded text-amber-500 hover:text-amber-600 cursor-pointer"
+                    className={`p-0.5 rounded cursor-pointer ${
+                      active
+                        ? 'text-amber-200 hover:text-white'
+                        : 'text-amber-500 hover:text-amber-600'
+                    }`}
                   >
                     <Pin className="w-3 h-3" />
                   </button>
@@ -511,6 +582,25 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             <span>{t.addFolder}</span>
           </button>
         </div>
+      </div>
+
+      {/* Compact Task Status Color Key */}
+      <div
+        data-testid="sidebar-status-legend"
+        className="px-3.5 pb-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400"
+      >
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2 h-2 rounded-xs bg-sky-500 shrink-0" aria-hidden="true" />
+          <span>{t.sidebarLegendNew}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2 h-2 rounded-xs bg-amber-500 shrink-0" aria-hidden="true" />
+          <span>{t.sidebarLegendInProgress}</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2 h-2 rounded-xs bg-emerald-500 shrink-0" aria-hidden="true" />
+          <span>{t.sidebarLegendDone}</span>
+        </span>
       </div>
 
       {/* Inline Add Folder Input */}
@@ -1045,11 +1135,48 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                 draggedTaskId !== null &&
                                 draggedTaskId !== tsk.id;
                               const isTaskMenuOpen = openRowMenu?.key === `task:${tsk.id}`;
+                              const visualState = getSidebarTaskVisualState(tsk, prog);
+                              const isTaskDone = visualState === 'completed';
+
+                              const taskRowTone = isDragOverTask
+                                ? 'ring-2 ring-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
+                                : isTaskSelected
+                                  ? visualState === 'completed'
+                                    ? 'border-s-[3px] border-emerald-300 bg-blue-600 text-white font-medium'
+                                    : visualState === 'in_progress'
+                                      ? 'border-s-[3px] border-amber-300 bg-blue-600 text-white font-medium'
+                                      : 'border-s-[3px] border-sky-200 bg-blue-600 text-white font-medium'
+                                  : visualState === 'completed'
+                                    ? 'border-s-[3px] border-emerald-500 bg-emerald-50/75 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50'
+                                    : visualState === 'in_progress'
+                                      ? 'border-s-[3px] border-amber-500 bg-amber-50/80 dark:bg-amber-950/35 text-amber-950 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/50'
+                                      : 'border-s-[3px] border-sky-500 bg-sky-50/65 dark:bg-sky-950/30 text-slate-800 dark:text-slate-200 hover:bg-sky-100/75 dark:hover:bg-sky-900/45';
+
+                              const taskIconTone = isTaskSelected
+                                ? visualState === 'completed'
+                                  ? 'text-emerald-200'
+                                  : visualState === 'in_progress'
+                                    ? 'text-amber-200'
+                                    : 'text-sky-100'
+                                : visualState === 'completed'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : visualState === 'in_progress'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-sky-600 dark:text-sky-400';
+
+                              const taskProgressTone = isTaskSelected
+                                ? 'text-blue-100'
+                                : visualState === 'completed'
+                                  ? 'text-emerald-700/85 dark:text-emerald-400/85'
+                                  : visualState === 'in_progress'
+                                    ? 'text-amber-700/85 dark:text-amber-400/85'
+                                    : 'text-sky-700/80 dark:text-sky-400/80';
 
                               return (
                                 <div
                                   key={tsk.id}
                                   data-testid={`sidebar-task-row-${tsk.id}`}
+                                  data-task-visual-state={visualState}
                                   draggable={canReorderTasks}
                                   onDragStart={(e) => {
                                     if (!canReorderTasks) return;
@@ -1106,20 +1233,51 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                     setDraggedTaskId(null);
                                     setDragOverTaskId(null);
                                   }}
-                                  className={`group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1.5 text-xs transition-colors ${
-                                    isDragOverTask
-                                      ? 'ring-2 ring-blue-500 bg-blue-50/70 dark:bg-blue-950/50'
-                                      : isTaskSelected
-                                      ? 'bg-blue-600 text-white font-medium'
-                                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
-                                  } ${isDraggingTask ? 'opacity-50' : ''}`}
+                                  className={`group flex items-center justify-between gap-1 rounded-lg px-1.5 py-1.5 text-xs transition-colors ${taskRowTone} ${
+                                    isDraggingTask ? 'opacity-50' : ''
+                                  }`}
                                 >
-                                  <div className="flex items-center gap-1 min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
                                     {isReorderMode && canReorderTasks && (
                                       <GripVertical
                                         className={`w-3 h-3 shrink-0 cursor-grab ${
                                           isTaskSelected ? 'text-blue-200' : 'text-slate-400'
                                         }`}
+                                      />
+                                    )}
+                                    {tsk.simpleCompletion && onToggleTaskDone ? (
+                                      <button
+                                        type="button"
+                                        data-testid={`sidebar-simple-toggle-${tsk.id}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onToggleTaskDone(tsk.id);
+                                        }}
+                                        title={
+                                          isTaskDone
+                                            ? t.markTaskNotDoneButton
+                                            : t.markTaskDoneButton
+                                        }
+                                        aria-label={
+                                          isTaskDone
+                                            ? t.markTaskNotDoneButton
+                                            : t.markTaskDoneButton
+                                        }
+                                        className={`shrink-0 p-0.5 -m-0.5 rounded hover:opacity-80 cursor-pointer ${taskIconTone}`}
+                                      >
+                                        {isTaskDone ? (
+                                          <CheckSquare className="w-3.5 h-3.5" />
+                                        ) : (
+                                          <Square className="w-3.5 h-3.5" />
+                                        )}
+                                      </button>
+                                    ) : isTaskDone ? (
+                                      <CheckSquare
+                                        className={`w-3.5 h-3.5 shrink-0 ${taskIconTone}`}
+                                      />
+                                    ) : (
+                                      <Square
+                                        className={`w-3.5 h-3.5 shrink-0 ${taskIconTone}`}
                                       />
                                     )}
                                     <button
@@ -1128,9 +1286,8 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                         onSelectNode({ type: 'task', id: tsk.id })
                                       }
                                       title={taskDisplayTitle}
-                                      className="flex items-center gap-1.5 min-w-0 flex-1 text-start cursor-pointer"
+                                      className="min-w-0 flex-1 text-start cursor-pointer"
                                     >
-                                      <CheckSquare className="w-3.5 h-3.5 shrink-0 opacity-75" />
                                       <span className="line-clamp-2 break-words leading-snug">
                                         {taskDisplayTitle}
                                       </span>
@@ -1193,15 +1350,13 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                       ) : null
                                     ) : (
                                       <>
-                                        <span
-                                          className={`font-mono tabular-nums text-[10px] ${
-                                            isTaskSelected
-                                              ? 'text-blue-100'
-                                              : 'text-slate-400 dark:text-slate-500'
-                                          }`}
-                                        >
-                                          {prog}%
-                                        </span>
+                                        {!tsk.simpleCompletion && (
+                                          <span
+                                            className={`font-mono tabular-nums text-[10px] font-semibold ${taskProgressTone}`}
+                                          >
+                                            {prog}%
+                                          </span>
+                                        )}
                                         <button
                                           type="button"
                                           data-sidebar-menu-trigger="true"
@@ -1216,7 +1371,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
                                                 : 'text-blue-100 hover:text-white hover:bg-white/15'
                                               : isTaskMenuOpen
                                               ? 'bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-white'
-                                              : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-700/60'
+                                              : 'text-slate-500/80 hover:text-slate-800 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'
                                           }`}
                                         >
                                           <MoreVertical className="w-3 h-3" />
