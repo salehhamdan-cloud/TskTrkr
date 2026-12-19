@@ -1727,6 +1727,67 @@ test('isRecurringTask and getTaskCalendarDatesInRange filter renewing tasks and 
   assert.deepEqual(yearlyIn2026, [{ dateStr: '2026-08-20', isProjected: true }]);
 });
 
+test('automatic backup payload includes all settings (language, theme, password, PDF branding) and parses them back cleanly', async () => {
+  const localStore = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (key: string) => localStore.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      localStore.set(key, val);
+    },
+    removeItem: (key: string) => {
+      localStore.delete(key);
+    },
+  };
+  (globalThis as unknown as { window: any; localStorage: any }).window = {
+    localStorage: mockLocalStorage,
+  };
+  (globalThis as unknown as { localStorage: any }).localStorage = mockLocalStorage;
+
+  const { saveAppPassword } = await import('./offlineStorage.ts');
+  const { buildLocalOverwritePayload, parseBackupPayload, AUTOSAVE_FILENAME } =
+    await import('./localFolderSync.ts');
+
+  saveAppPassword('FieldPass2026!');
+  savePdfBranding({
+    editorName: 'Saleh Hamdan',
+    companyName: 'Masar Facility Ops',
+    phone: '+972-50-555-1234',
+    email: 'saleh@masar.example',
+    logoDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  });
+
+  const built = buildLocalOverwritePayload(getDefaultWorkspaceState(), 'he', true);
+  assert.equal(built.payload.preferences.lang, 'he');
+  assert.equal(built.payload.preferences.darkMode, true);
+  assert.equal(built.payload.preferences.appPassword, 'FieldPass2026!');
+  assert.deepEqual(built.payload.preferences.pdfBranding, {
+    editorName: 'Saleh Hamdan',
+    companyName: 'Masar Facility Ops',
+    phone: '+972-50-555-1234',
+    email: 'saleh@masar.example',
+    logoDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  });
+
+  const parsed = parseBackupPayload(
+    built.jsonString,
+    AUTOSAVE_FILENAME,
+    'Google Drive / MasarBackups',
+    'file_list'
+  );
+  assert.ok(parsed);
+  assert.equal(parsed!.preferences?.lang, 'he');
+  assert.equal(parsed!.preferences?.darkMode, true);
+  assert.equal(parsed!.preferences?.appPassword, 'FieldPass2026!');
+  assert.deepEqual(parsed!.preferences?.pdfBranding, {
+    editorName: 'Saleh Hamdan',
+    companyName: 'Masar Facility Ops',
+    phone: '+972-50-555-1234',
+    email: 'saleh@masar.example',
+    logoDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+  });
+});
+
+
 
 
 

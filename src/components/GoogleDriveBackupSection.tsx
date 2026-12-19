@@ -21,10 +21,10 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import { LanguageCode, WorkspaceState } from '../types/task';
+import { LanguageCode, PdfBrandingProfile, WorkspaceState } from '../types/task';
 import { TranslationDictionary } from '../i18n/translations';
 import { formatDateTimeStamp, formatFileSize } from '../utils/taskLogic';
-import { saveAppPassword } from '../utils/offlineStorage';
+import { saveAppPassword, savePdfBranding } from '../utils/offlineStorage';
 import {
   AUTOSAVE_FILENAME,
   ScannedBackupCandidate,
@@ -64,6 +64,7 @@ interface GoogleDriveBackupSectionProps {
     nextState: WorkspaceState,
     options?: { skipLocalFolderOverwrite?: boolean }
   ) => void;
+  onPdfBrandingRestored?: (profile: PdfBrandingProfile) => void;
 }
 
 export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> = ({
@@ -75,6 +76,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
   onToggleDarkMode,
   onSetDarkMode,
   onRestoreWorkspace,
+  onPdfBrandingRestored,
 }) => {
   const [driveMeta, setDriveMeta] = useState<GoogleDriveBackupMeta>(() =>
     loadGoogleDriveMeta()
@@ -826,6 +828,20 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
       }
       if (backup.preferences.appPassword) {
         saveAppPassword(backup.preferences.appPassword);
+      }
+      if (
+        backup.preferences.pdfBranding &&
+        typeof backup.preferences.pdfBranding === 'object'
+      ) {
+        const restoredBranding: PdfBrandingProfile = {
+          editorName: String(backup.preferences.pdfBranding.editorName || ''),
+          companyName: String(backup.preferences.pdfBranding.companyName || ''),
+          phone: String(backup.preferences.pdfBranding.phone || ''),
+          email: String(backup.preferences.pdfBranding.email || ''),
+          logoDataUrl: String(backup.preferences.pdfBranding.logoDataUrl || ''),
+        };
+        savePdfBranding(restoredBranding);
+        onPdfBrandingRestored?.(restoredBranding);
       }
     }
 

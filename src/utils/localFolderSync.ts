@@ -1,5 +1,5 @@
-import { LanguageCode, WorkspaceState } from '../types/task';
-import { loadAppPassword } from './offlineStorage';
+import { LanguageCode, PdfBrandingProfile, WorkspaceState } from '../types/task';
+import { loadAppPassword, loadPdfBranding } from './offlineStorage';
 
 export const LOCAL_FOLDER_META_KEY = 'masar_local_folder_meta_v1';
 export const CUSTOM_DEVICE_FOLDERS_KEY = 'masar_custom_device_folders_v1';
@@ -35,6 +35,7 @@ export interface LocalBackupPayload {
     lang: LanguageCode;
     darkMode: boolean;
     appPassword: string;
+    pdfBranding: PdfBrandingProfile;
   };
   workspace: WorkspaceState;
 }
@@ -50,6 +51,7 @@ export interface ScannedBackupCandidate {
     lang?: LanguageCode;
     darkMode?: boolean;
     appPassword?: string;
+    pdfBranding?: PdfBrandingProfile;
   };
   sourceKind: 'opfs' | 'idb_folder' | 'native_directory' | 'file_list';
 }
@@ -262,6 +264,32 @@ export function parseBackupPayload(
                 typeof parsed.preferences.appPassword === 'string' &&
                 parsed.preferences.appPassword.trim()
                   ? parsed.preferences.appPassword.trim()
+                  : undefined,
+              pdfBranding:
+                parsed.preferences.pdfBranding &&
+                typeof parsed.preferences.pdfBranding === 'object'
+                  ? {
+                      editorName:
+                        typeof parsed.preferences.pdfBranding.editorName === 'string'
+                          ? parsed.preferences.pdfBranding.editorName
+                          : '',
+                      companyName:
+                        typeof parsed.preferences.pdfBranding.companyName === 'string'
+                          ? parsed.preferences.pdfBranding.companyName
+                          : '',
+                      phone:
+                        typeof parsed.preferences.pdfBranding.phone === 'string'
+                          ? parsed.preferences.pdfBranding.phone
+                          : '',
+                      email:
+                        typeof parsed.preferences.pdfBranding.email === 'string'
+                          ? parsed.preferences.pdfBranding.email
+                          : '',
+                      logoDataUrl:
+                        typeof parsed.preferences.pdfBranding.logoDataUrl === 'string'
+                          ? parsed.preferences.pdfBranding.logoDataUrl
+                          : '',
+                    }
                   : undefined,
             }
           : undefined,
@@ -489,13 +517,14 @@ export function buildLocalOverwritePayload(
   darkMode: boolean
 ): { jsonString: string; byteLength: number; payload: LocalBackupPayload } {
   const payload: LocalBackupPayload = {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     overwrittenFile: AUTOSAVE_FILENAME,
     preferences: {
       lang,
       darkMode,
       appPassword: loadAppPassword(),
+      pdfBranding: loadPdfBranding(),
     },
     workspace,
   };

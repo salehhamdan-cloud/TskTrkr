@@ -284,6 +284,62 @@ export default function App() {
 
   const gdriveAutoSyncTimerRef = useRef<number | null>(null);
 
+  const triggerAutomaticBackups = (
+    targetWorkspace: WorkspaceState,
+    targetLang: LanguageCode,
+    targetDarkMode: boolean,
+    options?: { skipLocalFolderOverwrite?: boolean; skipGoogleDriveAutoSync?: boolean }
+  ) => {
+    // Automatically overwrite the single file (`masar_workspace_autosave.json`) in the chosen local folder
+    const currentFolderMeta = loadLocalFolderMeta();
+    if (!options?.skipLocalFolderOverwrite && currentFolderMeta.isConnected) {
+      overwriteLocalSaveFile(targetWorkspace, targetLang, targetDarkMode, false).then(
+        (updatedFolderMeta) => {
+          setLocalFolderMeta(updatedFolderMeta);
+        }
+      );
+    }
+
+    // Debounced background Google Drive Auto-Backup on Change
+    const gdriveMeta = loadGoogleDriveMeta();
+    const gdriveToken = getGoogleDriveAccessToken();
+    if (
+      !options?.skipGoogleDriveAutoSync &&
+      gdriveMeta.autoSyncOnChange !== false &&
+      gdriveToken
+    ) {
+      if (gdriveAutoSyncTimerRef.current) {
+        window.clearTimeout(gdriveAutoSyncTimerRef.current);
+      }
+      gdriveAutoSyncTimerRef.current = window.setTimeout(() => {
+        const latestToken = getGoogleDriveAccessToken();
+        const latestMeta = loadGoogleDriveMeta();
+        if (!latestToken || latestMeta.autoSyncOnChange === false) return;
+        uploadOrOverwriteBackupInDriveFolder(
+          latestToken,
+          latestMeta.folderId || 'root',
+          latestMeta.folderName || 'My Drive',
+          targetWorkspace,
+          targetLang,
+          targetDarkMode,
+          latestMeta.lastBackupFileId
+        ).catch(() => {
+          // Sync error status is recorded in googleDriveBackup state
+        });
+      }, 1200);
+    }
+  };
+
+  const handleSettingsChanged = (overrides?: {
+    lang?: LanguageCode;
+    darkMode?: boolean;
+  }) => {
+    const nextLang = overrides?.lang ?? lang;
+    const nextDark = overrides?.darkMode ?? isDarkMode;
+    incrementEditsSinceBackup();
+    triggerAutomaticBackups(workspace, nextLang, nextDark);
+  };
+
   const commitWorkspace = (
     updater: (prev: WorkspaceState) => WorkspaceState,
     options?: { skipLocalFolderOverwrite?: boolean; skipGoogleDriveAutoSync?: boolean }
@@ -301,44 +357,7 @@ export default function App() {
       // Track edits since last manual backup for backup health indicator
       incrementEditsSinceBackup();
 
-      // Automatically overwrite the single file (`masar_workspace_autosave.json`) in the chosen local folder
-      const currentFolderMeta = loadLocalFolderMeta();
-      if (!options?.skipLocalFolderOverwrite && currentFolderMeta.isConnected) {
-        overwriteLocalSaveFile(withReminders, lang, isDarkMode, false).then(
-          (updatedFolderMeta) => {
-            setLocalFolderMeta(updatedFolderMeta);
-          }
-        );
-      }
-
-      // Debounced background Google Drive Auto-Backup on Change
-      const gdriveMeta = loadGoogleDriveMeta();
-      const gdriveToken = getGoogleDriveAccessToken();
-      if (
-        !options?.skipGoogleDriveAutoSync &&
-        gdriveMeta.autoSyncOnChange !== false &&
-        gdriveToken
-      ) {
-        if (gdriveAutoSyncTimerRef.current) {
-          window.clearTimeout(gdriveAutoSyncTimerRef.current);
-        }
-        gdriveAutoSyncTimerRef.current = window.setTimeout(() => {
-          const latestToken = getGoogleDriveAccessToken();
-          const latestMeta = loadGoogleDriveMeta();
-          if (!latestToken || latestMeta.autoSyncOnChange === false) return;
-          uploadOrOverwriteBackupInDriveFolder(
-            latestToken,
-            latestMeta.folderId || 'root',
-            latestMeta.folderName || 'My Drive',
-            withReminders,
-            lang,
-            isDarkMode,
-            latestMeta.lastBackupFileId
-          ).catch(() => {
-            // Sync error status is recorded in googleDriveBackup state
-          });
-        }, 1200);
-      }
+      triggerAutomaticBackups(withReminders, lang, isDarkMode, options);
 
       return withReminders;
     });
@@ -2013,6 +2032,7 @@ export default function App() {
               }}
               onResetDefaultWorkspace={handleResetDefaultWorkspaceWithConfirm}
               onLockApp={handleLockApp}
+              onSettingsChanged={handleSettingsChanged}
             />
           )}
 

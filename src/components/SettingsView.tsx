@@ -87,6 +87,10 @@ interface SettingsViewProps {
   ) => void;
   onResetDefaultWorkspace: () => void;
   onLockApp?: () => void;
+  onSettingsChanged?: (overrides?: {
+    lang?: LanguageCode;
+    darkMode?: boolean;
+  }) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -103,6 +107,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRestoreWorkspace,
   onResetDefaultWorkspace,
   onLockApp,
+  onSettingsChanged,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const directoryPickerInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +154,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         const nextProfile = { ...pdfBranding, logoDataUrl: rawDataUrl };
         setPdfBranding(nextProfile);
         savePdfBranding(nextProfile);
+        onSettingsChanged?.();
         setPdfBrandingFeedback(t.pdfBrandingSavedSuccess);
         return;
       }
@@ -168,11 +174,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           const nextProfile = { ...pdfBranding, logoDataUrl: optimizedUrl };
           setPdfBranding(nextProfile);
           savePdfBranding(nextProfile);
+          onSettingsChanged?.();
           setPdfBrandingFeedback(t.pdfBrandingSavedSuccess);
         } else {
           const nextProfile = { ...pdfBranding, logoDataUrl: rawDataUrl };
           setPdfBranding(nextProfile);
           savePdfBranding(nextProfile);
+          onSettingsChanged?.();
           setPdfBrandingFeedback(t.pdfBrandingSavedSuccess);
         }
       };
@@ -180,6 +188,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         const nextProfile = { ...pdfBranding, logoDataUrl: rawDataUrl };
         setPdfBranding(nextProfile);
         savePdfBranding(nextProfile);
+        onSettingsChanged?.();
         setPdfBrandingFeedback(t.pdfBrandingSavedSuccess);
       };
       img.src = rawDataUrl;
@@ -191,6 +200,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleSavePdfBranding = (e: React.FormEvent) => {
     e.preventDefault();
     savePdfBranding(pdfBranding);
+    onSettingsChanged?.();
     setPdfBrandingFeedback(t.pdfBrandingSavedSuccess);
   };
 
@@ -198,6 +208,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const nextProfile = { ...pdfBranding, logoDataUrl: '' };
     setPdfBranding(nextProfile);
     savePdfBranding(nextProfile);
+    onSettingsChanged?.();
     setPdfBrandingFeedback(t.pdfBrandingSavedSuccess);
   };
 
@@ -212,6 +223,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       return;
     }
     saveAppPassword(newPassword.trim());
+    onSettingsChanged?.();
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
@@ -655,6 +667,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       if (backup.preferences.appPassword) {
         saveAppPassword(backup.preferences.appPassword);
       }
+      if (backup.preferences.pdfBranding && typeof backup.preferences.pdfBranding === 'object') {
+        const restoredBranding: PdfBrandingProfile = {
+          editorName: String(backup.preferences.pdfBranding.editorName || ''),
+          companyName: String(backup.preferences.pdfBranding.companyName || ''),
+          phone: String(backup.preferences.pdfBranding.phone || ''),
+          email: String(backup.preferences.pdfBranding.email || ''),
+          logoDataUrl: String(backup.preferences.pdfBranding.logoDataUrl || ''),
+        };
+        savePdfBranding(restoredBranding);
+        setPdfBranding(restoredBranding);
+      }
     }
 
     const createdOption = addCustomDeviceFolderOption(folderName);
@@ -721,7 +744,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setFolderSyncFeedback({ type: 'error', message: t.backupRestoreError });
       return;
     }
-    onRestoreWorkspace(payload.workspace);
+    applyBackupPreferences(payload.preferences);
+    onRestoreWorkspace(payload.workspace, { skipLocalFolderOverwrite: true });
     setFolderSyncFeedback({ type: 'success', message: t.backupRestoredSuccess });
   };
 
@@ -777,7 +801,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 key={item.code}
                 type="button"
                 data-testid={`lang-option-${item.code}`}
-                onClick={() => onSelectLanguage(item.code)}
+                onClick={() => {
+                  onSelectLanguage(item.code);
+                  onSettingsChanged?.({ lang: item.code });
+                }}
                 className={`flex items-center justify-between px-4 py-3 rounded-lg border text-left rtl:text-right transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-600 dark:border-blue-500 text-blue-700 dark:text-blue-300'
@@ -819,7 +846,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             data-testid="settings-theme-toggle-btn"
-            onClick={onToggleDarkMode}
+            onClick={() => {
+              onToggleDarkMode();
+              onSettingsChanged?.({ darkMode: !darkMode });
+            }}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             {darkMode ? (
@@ -840,7 +870,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             data-testid="theme-option-light"
-            onClick={() => (onSetDarkMode ? onSetDarkMode(false) : darkMode && onToggleDarkMode())}
+            onClick={() => {
+              if (onSetDarkMode) {
+                onSetDarkMode(false);
+              } else if (darkMode) {
+                onToggleDarkMode();
+              }
+              if (darkMode) onSettingsChanged?.({ darkMode: false });
+            }}
             className={`flex items-center justify-between px-4 py-3 rounded-lg border text-left rtl:text-right transition-colors cursor-pointer ${
               !darkMode
                 ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-600 dark:border-blue-500 text-blue-700 dark:text-blue-300'
@@ -859,7 +896,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             data-testid="theme-option-dark"
-            onClick={() => (onSetDarkMode ? onSetDarkMode(true) : !darkMode && onToggleDarkMode())}
+            onClick={() => {
+              if (onSetDarkMode) {
+                onSetDarkMode(true);
+              } else if (!darkMode) {
+                onToggleDarkMode();
+              }
+              if (!darkMode) onSettingsChanged?.({ darkMode: true });
+            }}
             className={`flex items-center justify-between px-4 py-3 rounded-lg border text-left rtl:text-right transition-colors cursor-pointer ${
               darkMode
                 ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-600 dark:border-blue-500 text-blue-700 dark:text-blue-300'
@@ -1907,6 +1951,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onToggleDarkMode={onToggleDarkMode}
         onSetDarkMode={onSetDarkMode}
         onRestoreWorkspace={onRestoreWorkspace}
+        onPdfBrandingRestored={(restored) => setPdfBranding(restored)}
       />
 
       {/* Section 4: Install App (Mobile, Tablet & PC) */}
