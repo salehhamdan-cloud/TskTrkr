@@ -1791,7 +1791,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     offlineIndicatorText: 'وضع عدم الاتصال — يتم حفظ جميع التغييرات محلياً على جهازك.',
   },
   he: {
-    appName: 'מעקב משימות Task Tracker',
+    appName: 'מעקב משימות',
     appSubtitle: 'ניהול פרויקטים ומשימות אופליין',
     sidebarTitle: 'ניווט סביבת עבודה',
     dashboardNav: 'לוח מדדי השלמה',

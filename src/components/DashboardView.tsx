@@ -161,13 +161,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Top KPI Summary Cards — 2 cols on mobile & tablet, 4 cols on desktop */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-2">
             <span className="font-medium truncate">{t.overallCompletion}</span>
             <BarChart3 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <div dir="ltr" className="text-xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 text-start">
             {metrics.overallProgressPercent}%
           </div>
           <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-3 mb-2">
@@ -176,17 +176,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               style={{ transform: `scaleX(${metrics.overallProgressPercent / 100})` }}
             />
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-500 font-mono tabular-nums truncate">
-            {metrics.completedTasks}/{metrics.totalTasks} {t.tasksCompletedCount}
+          <p className="text-[11px] sm:text-xs text-slate-500 truncate inline-flex items-center gap-1 max-w-full">
+            <span dir="ltr" className="font-mono tabular-nums shrink-0">{metrics.completedTasks}/{metrics.totalTasks}</span>
+            <span className="truncate">{t.tasksCompletedCount}</span>
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-2">
             <span className="font-medium truncate">{t.subtasksDoneTitle}</span>
             <ListChecks className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <div dir="ltr" className="text-xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 text-start">
             {metrics.completedSubtasks}/{metrics.totalSubtasks}
           </div>
           <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-3 mb-2">
@@ -195,17 +196,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               style={{ transform: `scaleX(${metrics.subtaskCompletionPercent / 100})` }}
             />
           </div>
-          <p className="text-[11px] sm:text-xs text-slate-500 font-mono tabular-nums truncate">
-            {metrics.subtaskCompletionPercent}% {t.checklistRatio}
+          <p className="text-[11px] sm:text-xs text-slate-500 truncate inline-flex items-center gap-1 max-w-full">
+            <span dir="ltr" className="font-mono tabular-nums shrink-0">{metrics.subtaskCompletionPercent}%</span>
+            <span className="truncate">{t.checklistRatio}</span>
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-2">
             <span className="font-medium truncate">{t.activeTasksTitle}</span>
             <Layers className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <div dir="ltr" className="text-xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 text-start">
             {metrics.inProgressTasks}
           </div>
           <p className="text-[11px] sm:text-xs text-slate-500 font-mono tabular-nums mt-3 truncate">
@@ -213,12 +215,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-2">
             <span className="font-medium truncate">{t.updatesAndMediaTitle}</span>
             <FolderKanban className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
           </div>
-          <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <div dir="ltr" className="text-xl sm:text-3xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 text-start">
             {metrics.totalUpdates + metrics.totalAttachments}
           </div>
           <p className="text-[11px] sm:text-xs text-slate-500 font-mono tabular-nums mt-3 truncate">
@@ -270,18 +272,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {isOverdue ? t.filterOverdue : t.filterDueToday}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{tsk.dueDate}</span>
+                      <span dir="ltr">{tsk.dueDate}</span>
                       {tsk.dueTime && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>{tsk.dueTime}</span>
+                          <span dir="ltr">{tsk.dueTime}</span>
                         </>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <PriorityBadge priority={tsk.priority} t={t} size="xs" />
-                    <span className="text-xs font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-300 w-9 text-end">
+                    <span dir="ltr" className="text-xs font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-300 w-9 text-end">
                       {prog}%
                     </span>
                   </div>

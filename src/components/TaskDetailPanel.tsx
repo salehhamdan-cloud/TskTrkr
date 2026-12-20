@@ -832,11 +832,13 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               </div>
             </form>
           ) : (
-            <div className="flex flex-wrap items-start justify-between gap-3.5 sm:gap-4">
-              <div className="flex-1 min-w-[200px] max-w-full">
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs mb-2">
+            <div className="flex items-start justify-between gap-2.5 sm:gap-4">
+              <div className="flex-1 min-w-0">
+                <h1 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
+                  {displayTitle}
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs mt-2">
                   <PriorityBadge priority={task.priority} t={t} size="sm" />
-                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                   <span className="font-semibold text-blue-700 dark:text-blue-300">
                     {parentProject
                       ? resolveLocalizedText(
@@ -846,21 +848,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                         )
                       : task.project}
                   </span>
-                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                   <span className="font-medium text-slate-600 dark:text-slate-400">
                     {getStatusLabel(task.status, t)}
                   </span>
-                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {t.dueDateLabel}: {task.dueDate}
-                    {task.dueTime ? ` · ${task.dueTime}` : ''}
+                  <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                    <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span>{t.dueDateLabel}:</span>
+                    <span dir="ltr" className="font-mono tabular-nums">
+                      {task.dueDate}
+                      {task.dueTime ? ` · ${task.dueTime}` : ''}
+                    </span>
                   </span>
                 </div>
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
-                  {displayTitle}
-                </h1>
                 {displayDesc && (
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed break-words">
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed break-words">
                     {displayDesc}
                   </p>
                 )}
@@ -880,7 +881,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
                   data-testid="task-export-pdf-btn"

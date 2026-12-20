@@ -584,13 +584,13 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             </div>
           </form>
         ) : (
-          <div className="flex flex-wrap items-start justify-between gap-3.5 sm:gap-4 mb-4">
-            <div className="flex items-start gap-3 flex-1 min-w-[200px] max-w-full">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
-                <Layers className="w-5 h-5" />
+          <div className="flex items-start justify-between gap-2.5 sm:gap-4 mb-4">
+            <div className="flex items-start gap-2.5 sm:gap-3 flex-1 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+                <Layers className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 break-words">
+                <h1 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
                   {projectDisplayName}
                 </h1>
                 {projectDisplayDesc && (
@@ -601,7 +601,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={onOpenNewTaskModal}
@@ -705,7 +705,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             <span className="text-slate-600 dark:text-slate-400 font-medium">
               {t.progressLabel}
             </span>
-            <span className="font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400">
+            <span dir="ltr" className="font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400">
               {avgProgress}%
             </span>
           </div>
@@ -848,7 +848,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   value={batchTargetFolderId}
                   onChange={(e) => handleBatchTargetFolderChange(e.target.value)}
                   aria-label={t.batchMoveFolderPlaceholder}
-                  className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50 max-w-[200px]"
+                  className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50 flex-1 min-w-[130px] sm:flex-initial sm:max-w-[200px]"
                 >
                   <option value="">{t.batchMoveFolderPlaceholder}</option>
                   {eligibleTargetFolders.map((fld) => (
@@ -867,7 +867,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   value={batchTargetProjectId}
                   onChange={(e) => setBatchTargetProjectId(e.target.value)}
                   aria-label={t.batchMoveGroupPlaceholder}
-                  className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50 max-w-[200px]"
+                  className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50 flex-1 min-w-[130px] sm:flex-initial sm:max-w-[200px]"
                 >
                   <option value="">{t.batchMoveGroupPlaceholder}</option>
                   {targetProjectsForSelectedFolder.map((p) => (
@@ -1506,12 +1506,13 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   </div>
                 ) : (
                   <>
-                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4 mb-2">
-                      <div className="flex items-start gap-2.5 flex-1 min-w-[200px] max-w-full">
+                    {/* Row 1: Full-width Title Bar + Compact End Controls */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
                         {canDragTask && (
                           <span
                             title={t.dragToReorder}
-                            className="mt-1.5 text-slate-300 dark:text-slate-700 hover:text-slate-500 dark:hover:text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
+                            className="hidden sm:inline-flex mt-0.5 text-slate-300 dark:text-slate-700 hover:text-slate-500 dark:hover:text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
                             aria-hidden="true"
                           >
                             <GripVertical className="w-4 h-4" />
@@ -1523,21 +1524,9 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             data-testid={`batch-select-checkbox-${task.id}`}
                             checked={isSelectedInBatch}
                             onChange={() => toggleSelectTask(task.id)}
-                            className="mt-1.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                            className="mt-1 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                           />
                         )}
-                        <button
-                          type="button"
-                          onClick={() => toggleTaskCollapse(task.id)}
-                          aria-label={collapsedTasks[task.id] ? t.expandSection : t.collapseSection}
-                          className="mt-0.5 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
-                        >
-                          {collapsedTasks[task.id] ? (
-                            <ChevronRight className="w-4 h-4 rtl:rotate-180" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
-                          )}
-                        </button>
                         {task.simpleCompletion ? (
                           <button
                             type="button"
@@ -1565,21 +1554,21 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                                 ? t.markTaskNotDoneButton
                                 : t.markTaskDoneButton
                             }
-                            className={`mt-1 p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                            className={`mt-0.5 p-0.5 rounded-md transition-colors cursor-pointer shrink-0 ${
                               task.status === 'completed'
                                 ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
                                 : 'text-sky-600 dark:text-sky-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
                           >
                             {task.status === 'completed' ? (
-                              <CheckSquare className="w-5 h-5" />
+                              <CheckSquare className="w-4.5 h-4.5" />
                             ) : (
-                              <Square className="w-5 h-5" />
+                              <Square className="w-4.5 h-4.5" />
                             )}
                           </button>
                         ) : (
                           <span
-                            className={`mt-1.5 shrink-0 ${
+                            className={`mt-0.5 shrink-0 ${
                               doneState
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : isInProgressState
@@ -1601,50 +1590,8 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                           onClick={() => onSelectNode({ type: 'task', id: task.id })}
                           className="text-start flex-1 min-w-0 cursor-pointer group"
                         >
-                          <div className="flex flex-wrap items-center gap-2 text-xs mb-1.5">
-                            <PriorityBadge priority={task.priority} t={t} size="xs" />
-                            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                            <span className="text-slate-600 dark:text-slate-400 font-medium">
-                              {getStatusLabel(task.status, t)}
-                            </span>
-                            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                              {t.dueDateLabel}: {task.dueDate}
-                            </span>
-                            {task.recurrence && task.recurrence.frequency !== 'none' && (
-                              <span
-                                data-testid={`task-card-recurrence-badge-${task.id}`}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-mono font-semibold border border-violet-200 dark:border-violet-800/70"
-                              >
-                                <Repeat className="w-2.5 h-2.5" />
-                                <span>{formatRecurrenceSummary(task.recurrence, t)}</span>
-                              </span>
-                            )}
-                            {collapsedTasks[task.id] && (
-                              <>
-                                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                                {task.simpleCompletion ? (
-                                  <span
-                                    className={`font-semibold ${
-                                      task.status === 'completed'
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-slate-500 dark:text-slate-400'
-                                    }`}
-                                  >
-                                    {task.status === 'completed'
-                                      ? t.taskStatusDoneShort
-                                      : t.taskStatusNotDoneShort}
-                                  </span>
-                                ) : (
-                                  <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
-                                    {prog}%
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          </div>
                           <h3
-                            className={`text-base font-bold group-hover:text-blue-600 dark:group-hover:text-blue-400 ${
+                            className={`text-[15px] sm:text-base font-bold leading-snug break-words group-hover:text-blue-600 dark:group-hover:text-blue-400 ${
                               task.simpleCompletion && task.status === 'completed'
                                 ? 'line-through text-emerald-700/80 dark:text-emerald-400/80'
                                 : 'text-slate-900 dark:text-slate-100'
@@ -1652,35 +1599,15 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                           >
                             {taskTitle}
                           </h3>
-                          {task.tags && task.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mt-1.5">
-                              {task.tags.map((tg) => (
-                                <span
-                                  key={tg.id}
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                                    TAG_PILL_STYLES[tg.color] || TAG_PILL_STYLES.blue
-                                  }`}
-                                >
-                                  <Tag className="w-2.5 h-2.5" />
-                                  <span>{tg.label}</span>
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          {!collapsedTasks[task.id] && taskDesc && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-                              {taskDesc}
-                            </p>
-                          )}
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-0.5 shrink-0 -me-1 -mt-0.5">
                         {task.pinned && (
                           <Pin className="w-3.5 h-3.5 text-amber-500 shrink-0 me-0.5" aria-hidden="true" />
                         )}
                         {(canMoveUp || canMoveDown) && (
-                          <div className="inline-flex items-center gap-0.5">
+                          <div className="hidden sm:inline-flex items-center gap-0.5">
                             <button
                               type="button"
                               data-testid={`move-task-up-btn-${task.id}`}
@@ -1713,6 +1640,18 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             </button>
                           </div>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => toggleTaskCollapse(task.id)}
+                          aria-label={collapsedTasks[task.id] ? t.expandSection : t.collapseSection}
+                          className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                        >
+                          {collapsedTasks[task.id] ? (
+                            <ChevronRight className="w-4 h-4 rtl:rotate-180" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
+                        </button>
                         <ActionMenu
                           size="sm"
                           variant="ghost"
@@ -1804,24 +1743,107 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Progress bar or simple check summary + counters (collapsible) */}
+                    {/* Row 2: Full-width Metadata, Tags & Description (zero left indent on mobile) */}
+                    <button
+                      type="button"
+                      onClick={() => onSelectNode({ type: 'task', id: task.id })}
+                      className="w-full text-start mt-2 cursor-pointer block"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                        <PriorityBadge priority={task.priority} t={t} size="xs" />
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">
+                          {getStatusLabel(task.status, t)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>{t.dueDateLabel}:</span>
+                          <span dir="ltr" className="font-mono tabular-nums">
+                            {task.dueDate}
+                          </span>
+                        </span>
+                        {task.recurrence && task.recurrence.frequency !== 'none' && (
+                          <span
+                            data-testid={`task-card-recurrence-badge-${task.id}`}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-mono font-semibold border border-violet-200 dark:border-violet-800/70"
+                          >
+                            <Repeat className="w-2.5 h-2.5 shrink-0" />
+                            <span>{formatRecurrenceSummary(task.recurrence, t)}</span>
+                          </span>
+                        )}
+                        {collapsedTasks[task.id] && (
+                          task.simpleCompletion ? (
+                            <span
+                              className={`font-semibold ${
+                                task.status === 'completed'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {task.status === 'completed'
+                                ? t.taskStatusDoneShort
+                                : t.taskStatusNotDoneShort}
+                            </span>
+                          ) : (
+                            <span
+                              dir="ltr"
+                              className="font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400"
+                            >
+                              {prog}%
+                            </span>
+                          )
+                        )}
+                      </div>
+
+                      {task.tags && task.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {task.tags.map((tg) => (
+                            <span
+                              key={tg.id}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                TAG_PILL_STYLES[tg.color] || TAG_PILL_STYLES.blue
+                              }`}
+                            >
+                              <Tag className="w-2.5 h-2.5 shrink-0" />
+                              <span>{tg.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {!collapsedTasks[task.id] && taskDesc && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 line-clamp-2 break-words leading-relaxed">
+                          {taskDesc}
+                        </p>
+                      )}
+                    </button>
+
+                    {/* Row 3: Progress bar or simple check summary + counters (collapsible) */}
                     {!collapsedTasks[task.id] && (
-                      <div className="w-full text-start pt-3 border-t border-slate-100 dark:border-slate-800">
+                      <div className="w-full text-start mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
                         {!task.simpleCompletion && (
                           <button
                             type="button"
                             onClick={() => onSelectNode({ type: 'task', id: task.id })}
-                            className="w-full text-start cursor-pointer"
+                            className="w-full text-start cursor-pointer block"
                           >
-                            <div className="flex items-center justify-between text-xs mb-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
                               <span className="text-slate-600 dark:text-slate-400">
                                 {t.progressLabel}
                               </span>
-                              <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                                {prog}% ({doneTodos}/{task.todos.length} {t.itemsCount})
+                              <span className="inline-flex items-center gap-1.5 text-slate-900 dark:text-slate-100">
+                                <span dir="ltr" className="font-mono font-semibold tabular-nums">
+                                  {prog}%
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                                  <span>(</span>
+                                  <span dir="ltr" className="font-mono tabular-nums">
+                                    {doneTodos}/{task.todos.length}
+                                  </span>
+                                  <span>{t.itemsCount})</span>
+                                </span>
                               </span>
                             </div>
-                            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
+                            <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-2.5">
                               <div
                                 className={`h-full origin-left rtl:origin-right transition-transform duration-150 ${
                                   prog === 100 ? 'bg-emerald-600' : 'bg-blue-600'
@@ -1835,20 +1857,20 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectNode({ type: 'task', id: task.id })}
-                          className="w-full text-start flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums cursor-pointer"
+                          className="w-full text-start flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 cursor-pointer"
                         >
                           {task.simpleCompletion ? (
                             <span
-                              className={`inline-flex items-center gap-1 font-sans font-semibold ${
+                              className={`inline-flex items-center gap-1 font-semibold ${
                                 task.status === 'completed'
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
                               {task.status === 'completed' ? (
-                                <CheckSquare className="w-3.5 h-3.5" />
+                                <CheckSquare className="w-3.5 h-3.5 shrink-0" />
                               ) : (
-                                <Square className="w-3.5 h-3.5" />
+                                <Square className="w-3.5 h-3.5 shrink-0" />
                               )}
                               <span>
                                 {task.status === 'completed'
@@ -1858,41 +1880,46 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1">
-                              <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
-                              {doneTodos}/{task.todos.length} {t.itemsCount}
+                              <CheckSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span dir="ltr" className="font-mono tabular-nums">
+                                {doneTodos}/{task.todos.length}
+                              </span>
+                              <span>{t.itemsCount}</span>
                             </span>
                           )}
-                          <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1">
-                            <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
-                            {task.updates.length} {t.updatesCount}
+                            <MessageSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span dir="ltr" className="font-mono tabular-nums">
+                              {task.updates.length}
+                            </span>
+                            <span>{t.updatesCount}</span>
                           </span>
                           {photoCount > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1">
-                                <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
-                                {photoCount} {t.photosCount}
+                            <span className="inline-flex items-center gap-1">
+                              <ImageIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span dir="ltr" className="font-mono tabular-nums">
+                                {photoCount}
                               </span>
-                            </>
+                              <span>{t.photosCount}</span>
+                            </span>
                           )}
                           {fileCount > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1">
-                                <FileText className="w-3.5 h-3.5 text-slate-400" />
-                                {fileCount} {t.filesCount}
+                            <span className="inline-flex items-center gap-1">
+                              <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span dir="ltr" className="font-mono tabular-nums">
+                                {fileCount}
                               </span>
-                            </>
+                              <span>{t.filesCount}</span>
+                            </span>
                           )}
                           {(task.renewalHistory?.length || 0) > 0 && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 text-violet-600 dark:text-violet-400">
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                {task.renewalHistory!.length} {t.renewalHistoryTitle}
+                            <span className="inline-flex items-center gap-1 text-violet-600 dark:text-violet-400">
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <span dir="ltr" className="font-mono tabular-nums">
+                                {task.renewalHistory!.length}
                               </span>
-                            </>
+                              <span>{t.renewalHistoryTitle}</span>
+                            </span>
                           )}
                         </button>
                       </div>

@@ -164,7 +164,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           onClick={handleOpenInstall}
           aria-label={t.installAndroidIosButton}
           title={t.installAndroidIosButton}
-          className={`h-9 w-9 xl:w-auto xl:px-2.5 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`h-8 w-8 sm:h-9 sm:w-9 xl:w-auto xl:px-2.5 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             isInstallable
               ? 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60'
               : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'

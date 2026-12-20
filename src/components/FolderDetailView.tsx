@@ -225,22 +225,22 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
             </button>
           </form>
         ) : (
-          <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 mb-4">
-            <div className="flex items-center gap-3 flex-1 min-w-[200px] max-w-full">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                <Folder className="w-5 h-5" />
+          <div className="flex items-start justify-between gap-2.5 sm:gap-4 mb-4">
+            <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Folder className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0 flex-1">
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 break-words">
+                <h1 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
                   {folderDisplayName}
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
-                  {projects.length} {t.projectsInFolder} · {folderTasks.length} tasks
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5 truncate">
+                  {projects.length} {t.projectsInFolder} · {folderTasks.length} {t.taskTypeLabel}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 type="button"
                 data-testid="toggle-add-project-form-btn"
@@ -633,13 +633,13 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                   </div>
                 ) : (
                   <div>
-                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4 mb-3">
-                      <div className="flex items-start gap-1.5 flex-1 min-w-[180px] max-w-full">
+                    <div className="flex items-start justify-between gap-2 sm:gap-4 mb-3">
+                      <div className="flex items-start gap-1.5 flex-1 min-w-0">
                         {canReorderProjects && (
                           <span
                             title={t.dragToReorder}
                             aria-hidden="true"
-                            className="mt-1 text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
+                            className="hidden sm:inline-flex mt-1 text-slate-300 dark:text-slate-600 cursor-grab active:cursor-grabbing shrink-0"
                           >
                             <GripVertical className="w-4 h-4" />
                           </span>
@@ -649,14 +649,14 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                           onClick={() => onSelectNode({ type: 'project', id: proj.id })}
                           className="text-start flex-1 min-w-0 cursor-pointer group"
                         >
-                          <div className="flex items-center gap-2">
-                            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                          <div className="flex items-start gap-2">
+                            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                            <h3 className="text-[15px] sm:text-base font-bold leading-snug text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 break-words">
                               {projName}
                             </h3>
                           </div>
                           {projDesc && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 break-words line-clamp-2">
                               {projDesc}
                             </p>
                           )}
@@ -757,8 +757,8 @@ export const FolderDetailView: React.FC<FolderDetailViewProps> = ({
                       className="w-full text-start pt-2 border-t border-slate-100 dark:border-slate-800 cursor-pointer"
                     >
                       <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 mb-1.5">
-                        <span>{projTasks.length} tasks</span>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        <span>{projTasks.length} {t.taskTypeLabel}</span>
+                        <span dir="ltr" className="font-semibold text-slate-900 dark:text-slate-100">
                           {projProgress}%
                         </span>
                       </div>
