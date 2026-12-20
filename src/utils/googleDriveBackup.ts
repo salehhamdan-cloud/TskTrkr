@@ -178,11 +178,16 @@ function createDriveAuthProvider(
   const authProvider = new GoogleAuthProvider();
   SCOPES.forEach((scope) => authProvider.addScope(scope));
   const params: Record<string, string> = {
-    prompt: forceConsent ? 'consent' : 'select_account',
     include_granted_scopes: 'true',
   };
-  if (loginHint && !forceConsent) {
+  if (forceConsent) {
+    params.prompt = 'consent';
+  } else if (loginHint) {
+    // Omitting `prompt` with `login_hint` lets Google resume an already-approved
+    // account quickly through Firebase Auth's authorized domain without `origin_mismatch`.
     params.login_hint = loginHint;
+  } else {
+    params.prompt = 'select_account';
   }
   authProvider.setCustomParameters(params);
   return authProvider;
@@ -666,27 +671,12 @@ export async function trySilentGoogleDriveReconnect(): Promise<{
     return { userInfo: info, accessToken: cachedAccessToken! };
   }
 
-  if (!isGoogleDriveAccountLinked() || isSigningIn) {
-    return null;
-  }
-
-  if (silentReconnectPromise) {
-    return silentReconnectPromise;
-  }
-
-  isReconnectingSilently = true;
-  notifyDriveStateListeners();
-
-  const hintEmail = getGoogleDriveAuthUser()?.email;
-  silentReconnectPromise = requestGisSilentToken(hintEmail, 8000)
-    .catch(() => null)
-    .finally(() => {
-      isReconnectingSilently = false;
-      silentReconnectPromise = null;
-      notifyDriveStateListeners();
-    });
-
-  return silentReconnectPromise;
+  // Never call direct GIS `initTokenClient` from dynamic preview/shared origins,
+  // because only Firebase Auth's `authDomain` is registered on the OAuth client
+  // and direct GIS calls from unregistered origins trigger `Error 400: origin_mismatch`.
+  // The linked Google account remains remembered via Firebase persistence + metadata
+  // and reconnects in one click through Firebase `signInWithPopup` with `login_hint`.
+  return null;
 }
 
 function createDomainAuthError(detail?: string): Error {
@@ -807,32 +797,9 @@ export async function signInWithGoogleDrive(
   const rememberedEmail =
     auth.currentUser?.email || loadGoogleDriveMeta().connectedEmail || undefined;
 
-  // Fast silent resume path when user already linked their Google account before exiting
-  if (!forceConsent && rememberedEmail) {
-    try {
-      const silentResult = await requestGisSilentToken(rememberedEmail, 6500);
-      if (silentResult) {
-        return silentResult;
-      }
-    } catch {
-      // Fall through to interactive sign-in
-    }
-  }
-
-  if (preferDirectGisFallback && (window as any).google?.accounts?.oauth2) {
-    try {
-      return await requestGisAccessTokenDirect(forceConsent);
-    } catch (gisErr: any) {
-      if (
-        gisErr?.code === 'INSUFFICIENT_SCOPE' ||
-        gisErr?.code === 'POPUP_BLOCKED'
-      ) {
-        throw gisErr;
-      }
-      preferDirectGisFallback = false;
-    }
-  }
-
+  // Always authenticate via Firebase Auth `signInWithPopup`, which routes through
+  // the provisioned Firebase `authDomain` and never triggers `Error 400: origin_mismatch`
+  // on dynamic preview/shared origins.
   try {
     isSigningIn = true;
     const authProvider = createDriveAuthProvider(forceConsent, rememberedEmail);
@@ -861,15 +828,23 @@ export async function signInWithGoogleDrive(
       return { userInfo: verifiedUser, accessToken: credential.accessToken };
     } catch (scopeErr: any) {
       clearCachedDriveToken();
-      if (scopeErr?.code === 'INSUFFICIENT_SCOPE') {
-        preferDirectGisFallback = true;
-        // Automatically attempt direct GIS token request with consent so the user gets Drive scope cleanly
-        try {
-          await ensureGisScriptLoaded();
-          return await requestGisAccessTokenDirect(true);
-        } catch {
+      if (scopeErr?.code === 'INSUFFICIENT_SCOPE' && !forceConsent) {
+        // Retry once via Firebase Auth with explicit consent so Drive scope is granted cleanly
+        const consentProvider = createDriveAuthProvider(true, rememberedEmail);
+        const retryResult = await signInWithPopup(auth, consentProvider);
+        const retryCred = GoogleAuthProvider.credentialFromResult(retryResult);
+        if (!retryCred?.accessToken) {
           throw scopeErr;
         }
+        const retryUser = await verifyAndFetchDriveUserProfile(
+          retryCred.accessToken,
+          fallbackUserInfo
+        );
+        setCachedDriveToken(retryCred.accessToken, 3300);
+        cachedDriveUser = retryUser;
+        recordSignedInUserInMeta(retryUser);
+        notifyDriveStateListeners();
+        return { userInfo: retryUser, accessToken: retryCred.accessToken };
       }
       throw scopeErr;
     }
@@ -883,19 +858,7 @@ export async function signInWithGoogleDrive(
       code === 'auth/unauthorized-domain' ||
       msg.includes('auth/unauthorized-domain')
     ) {
-      preferDirectGisFallback = true;
-      try {
-        await ensureGisScriptLoaded();
-        return await requestGisAccessTokenDirect(forceConsent);
-      } catch (gisErr: any) {
-        if (
-          gisErr?.code === 'POPUP_BLOCKED' ||
-          gisErr?.code === 'INSUFFICIENT_SCOPE'
-        ) {
-          throw gisErr;
-        }
-        throw createDomainAuthError('auth/unauthorized-domain');
-      }
+      throw createDomainAuthError('auth/unauthorized-domain');
     }
     if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
       const popErr = new Error('POPUP_BLOCKED');
