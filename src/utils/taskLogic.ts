@@ -4148,6 +4148,61 @@ export function sortWorkspaceFiles(
   });
 }
 
+export interface CalendarTaskFilterCriteria {
+  renewingOnly?: boolean;
+  folderId?: string;
+  projectId?: string;
+  tag?: string;
+}
+
+/**
+ * Filters tasks for the Calendar view and Calendar PDF/Excel exports by
+ * renewing-only toggle, Folder/List ID (resolving legacy tasks via their project's folderId),
+ * Group/Project ID, and Tag label.
+ */
+export function filterCalendarTasks(
+  tasks: TaskItem[],
+  projects: ProjectGroupItem[],
+  criteria: CalendarTaskFilterCriteria
+): TaskItem[] {
+  const {
+    renewingOnly = false,
+    folderId = 'ALL',
+    projectId = 'ALL',
+    tag = 'ALL',
+  } = criteria;
+
+  const projectFolderById = new Map<string, string>();
+  for (const p of projects) {
+    projectFolderById.set(p.id, p.folderId);
+  }
+  const normalizedTag = tag && tag !== 'ALL' ? tag.trim().toLowerCase() : '';
+
+  return tasks.filter((tsk) => {
+    if (renewingOnly && !isRecurringTask(tsk)) return false;
+
+    if (folderId && folderId !== 'ALL') {
+      const effectiveFolderId =
+        tsk.folderId ||
+        (tsk.projectId ? projectFolderById.get(tsk.projectId) : undefined);
+      if (effectiveFolderId !== folderId) return false;
+    }
+
+    if (projectId && projectId !== 'ALL') {
+      if (tsk.projectId !== projectId) return false;
+    }
+
+    if (normalizedTag) {
+      const hasTag = (tsk.tags || []).some(
+        (tg) => tg.label.toLowerCase() === normalizedTag
+      );
+      if (!hasTag) return false;
+    }
+
+    return true;
+  });
+}
+
 
 
 

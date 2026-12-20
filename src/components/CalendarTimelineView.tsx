@@ -6,6 +6,7 @@ import {
   Clock,
   FileDown,
   FileSpreadsheet,
+  Folder,
   GripVertical,
   LayoutGrid,
   Layers,
@@ -13,6 +14,7 @@ import {
   Pin,
   Plus,
   Repeat,
+  RotateCcw,
   Tag,
 } from 'lucide-react';
 import {
@@ -34,6 +36,7 @@ import {
   buildCalendarWeekDays,
   calculateTaskProgress,
   collectAllWorkspaceTags,
+  filterCalendarTasks,
   formatRecurrenceSummary,
   getTaskCalendarDatesInRange,
   isRecurringTask,
@@ -134,6 +137,8 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
   const [isAgendaView, setIsAgendaView] = useState<boolean>(true);
   const [showRenewingOnly, setShowRenewingOnly] = useState<boolean>(true);
   const [anchorDateStr, setAnchorDateStr] = useState<string>(initialAnchorDate);
+  const [selectedFolderFilter, setSelectedFolderFilter] = useState<string>('ALL');
+  const [selectedProjectFilter, setSelectedProjectFilter] = useState<string>('ALL');
   const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverDateStr, setDragOverDateStr] = useState<string | null>(null);
@@ -149,6 +154,22 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
     };
   }, [anchorDateStr]);
 
+  const folderNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of folders) {
+      map.set(f.id, resolveLocalizedText(f.name, f.localizedName, lang));
+    }
+    return map;
+  }, [folders, lang]);
+
+  const projectById = useMemo(() => {
+    const map = new Map<string, ProjectGroupItem>();
+    for (const p of projects) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [projects]);
+
   const projectNameById = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of projects) {
@@ -157,26 +178,124 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
     return map;
   }, [projects, lang]);
 
+  const effectiveFolderFilter =
+    selectedFolderFilter !== 'ALL' &&
+    folders.some((f) => f.id === selectedFolderFilter)
+      ? selectedFolderFilter
+      : 'ALL';
+
+  const availableProjectsForFolder = useMemo(
+    () =>
+      effectiveFolderFilter === 'ALL'
+        ? projects
+        : projects.filter((p) => p.folderId === effectiveFolderFilter),
+    [projects, effectiveFolderFilter]
+  );
+
+  const effectiveProjectFilter =
+    selectedProjectFilter !== 'ALL' &&
+    availableProjectsForFolder.some((p) => p.id === selectedProjectFilter)
+      ? selectedProjectFilter
+      : 'ALL';
+
+  const handleFolderFilterChange = (nextFolderId: string) => {
+    setSelectedFolderFilter(nextFolderId);
+    if (nextFolderId !== 'ALL' && selectedProjectFilter !== 'ALL') {
+      const chosenProject = projectById.get(selectedProjectFilter);
+      if (!chosenProject || chosenProject.folderId !== nextFolderId) {
+        setSelectedProjectFilter('ALL');
+      }
+    }
+  };
+
+  const hasActiveScopeFilters =
+    effectiveFolderFilter !== 'ALL' ||
+    effectiveProjectFilter !== 'ALL' ||
+    selectedTagFilter !== 'ALL';
+
+  const handleResetFilters = () => {
+    setSelectedFolderFilter('ALL');
+    setSelectedProjectFilter('ALL');
+    setSelectedTagFilter('ALL');
+  };
+
+  const baseTasksForCounts = useMemo(
+    () => (showRenewingOnly ? tasks.filter((tsk) => isRecurringTask(tsk)) : tasks),
+    [tasks, showRenewingOnly]
+  );
+
+  const folderTaskCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tsk of baseTasksForCounts) {
+      const fId =
+        tsk.folderId ||
+        (tsk.projectId ? projectById.get(tsk.projectId)?.folderId : undefined);
+      if (fId) {
+        counts.set(fId, (counts.get(fId) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [baseTasksForCounts, projectById]);
+
+  const projectTaskCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tsk of baseTasksForCounts) {
+      if (tsk.projectId) {
+        counts.set(tsk.projectId, (counts.get(tsk.projectId) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [baseTasksForCounts]);
+
+  const folderScopedTaskCount = useMemo(
+    () =>
+      effectiveFolderFilter === 'ALL'
+        ? baseTasksForCounts.length
+        : folderTaskCounts.get(effectiveFolderFilter) || 0,
+    [effectiveFolderFilter, baseTasksForCounts.length, folderTaskCounts]
+  );
+
   const renewingTaskCount = useMemo(
-    () => tasks.filter((tsk) => isRecurringTask(tsk)).length,
-    [tasks]
+    () =>
+      filterCalendarTasks(tasks, projects, {
+        renewingOnly: true,
+        folderId: effectiveFolderFilter,
+        projectId: effectiveProjectFilter,
+        tag: selectedTagFilter,
+      }).length,
+    [tasks, projects, effectiveFolderFilter, effectiveProjectFilter, selectedTagFilter]
+  );
+
+  const allMatchingTaskCount = useMemo(
+    () =>
+      filterCalendarTasks(tasks, projects, {
+        renewingOnly: false,
+        folderId: effectiveFolderFilter,
+        projectId: effectiveProjectFilter,
+        tag: selectedTagFilter,
+      }).length,
+    [tasks, projects, effectiveFolderFilter, effectiveProjectFilter, selectedTagFilter]
   );
 
   const allTags = useMemo(() => collectAllWorkspaceTags(tasks), [tasks]);
 
-  const filteredTasks = useMemo(() => {
-    let base = showRenewingOnly
-      ? tasks.filter((tsk) => isRecurringTask(tsk))
-      : tasks;
-    if (selectedTagFilter !== 'ALL') {
-      base = base.filter((tsk) =>
-        (tsk.tags || []).some(
-          (tg) => tg.label.toLowerCase() === selectedTagFilter.toLowerCase()
-        )
-      );
-    }
-    return base;
-  }, [tasks, showRenewingOnly, selectedTagFilter]);
+  const filteredTasks = useMemo(
+    () =>
+      filterCalendarTasks(tasks, projects, {
+        renewingOnly: showRenewingOnly,
+        folderId: effectiveFolderFilter,
+        projectId: effectiveProjectFilter,
+        tag: selectedTagFilter,
+      }),
+    [
+      tasks,
+      projects,
+      showRenewingOnly,
+      effectiveFolderFilter,
+      effectiveProjectFilter,
+      selectedTagFilter,
+    ]
+  );
 
   const monthCells = useMemo(
     () => buildCalendarMonthDays(parsedAnchor.year, parsedAnchor.monthZero),
@@ -316,6 +435,14 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
     const scopeParts = [
       showRenewingOnly ? t.calendarRenewingOnlyFilter : t.calendarAllTasksFilter,
     ];
+    if (effectiveFolderFilter !== 'ALL') {
+      const folderName = folderNameById.get(effectiveFolderFilter);
+      if (folderName) scopeParts.push(folderName);
+    }
+    if (effectiveProjectFilter !== 'ALL') {
+      const projectName = projectNameById.get(effectiveProjectFilter);
+      if (projectName) scopeParts.push(projectName);
+    }
     if (selectedTagFilter !== 'ALL') {
       scopeParts.push(`#${selectedTagFilter}`);
     }
@@ -328,6 +455,10 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
     };
   }, [
     showRenewingOnly,
+    effectiveFolderFilter,
+    effectiveProjectFilter,
+    folderNameById,
+    projectNameById,
     selectedTagFilter,
     headerPeriodLabel,
     visibleDateRange.start,
@@ -733,14 +864,41 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
   const renderEmptyAgendaState = () => (
     <div
       data-testid="calendar-no-renewals-banner"
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 sm:p-10 text-center space-y-2.5 shadow-xs"
+      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 sm:p-10 text-center space-y-3 shadow-xs"
     >
       <div className="w-11 h-11 rounded-2xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800/70 text-violet-600 dark:text-violet-400 flex items-center justify-center mx-auto">
         <Repeat className="w-5 h-5" />
       </div>
       <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-        {showRenewingOnly ? t.calendarNoRenewingTasks : t.calendarNoTasksOnDay}
+        {showRenewingOnly
+          ? t.calendarNoRenewingTasks
+          : hasActiveScopeFilters
+            ? t.noMatchingTasks
+            : t.calendarNoTasksOnDay}
       </p>
+      {(hasActiveScopeFilters || (showRenewingOnly && allMatchingTaskCount > 0)) && (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          {showRenewingOnly && allMatchingTaskCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowRenewingOnly(false)}
+              className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              {t.calendarAllTasksFilter} ({allMatchingTaskCount})
+            </button>
+          )}
+          {hasActiveScopeFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t.resetFilters}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 
@@ -947,14 +1105,90 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
               </button>
             </div>
 
+            {!isAgendaView && viewMode !== 'year' && (
+              <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
+                {t.calendarDragHint}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Folder / List, Group, and Tag Filters */}
+        {(folders.length > 0 || projects.length > 0 || allTags.length > 0) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            {folders.length > 0 && (
+              <div className="relative flex items-center min-w-0 lg:min-w-[185px] lg:max-w-[240px]">
+                <Folder className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute start-2.5 shrink-0" />
+                <select
+                  data-testid="calendar-folder-filter"
+                  aria-label={t.filesFilterAllLists}
+                  value={effectiveFolderFilter}
+                  onChange={(e) => handleFolderFilterChange(e.target.value)}
+                  className="w-full h-8 ps-8 pe-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer truncate"
+                >
+                  <option value="ALL">
+                    {t.filesFilterAllLists} ({baseTasksForCounts.length})
+                  </option>
+                  {folders.map((folder) => {
+                    const label = resolveLocalizedText(
+                      folder.name,
+                      folder.localizedName,
+                      lang
+                    );
+                    const count = folderTaskCounts.get(folder.id) || 0;
+                    return (
+                      <option key={folder.id} value={folder.id}>
+                        {label} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
+            {projects.length > 0 && (
+              <div className="relative flex items-center min-w-0 lg:min-w-[195px] lg:max-w-[260px]">
+                <Layers className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute start-2.5 shrink-0" />
+                <select
+                  data-testid="calendar-group-filter"
+                  aria-label={t.filesFilterAllGroups}
+                  value={effectiveProjectFilter}
+                  onChange={(e) => setSelectedProjectFilter(e.target.value)}
+                  className="w-full h-8 ps-8 pe-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer truncate"
+                >
+                  <option value="ALL">
+                    {t.filesFilterAllGroups} ({folderScopedTaskCount})
+                  </option>
+                  {availableProjectsForFolder.map((project) => {
+                    const label = resolveLocalizedText(
+                      project.name,
+                      project.localizedName,
+                      lang
+                    );
+                    const parentFolderLabel =
+                      effectiveFolderFilter === 'ALL'
+                        ? folderNameById.get(project.folderId)
+                        : undefined;
+                    const count = projectTaskCounts.get(project.id) || 0;
+                    return (
+                      <option key={project.id} value={project.id}>
+                        {parentFolderLabel ? `${label} · ${parentFolderLabel}` : label} ({count})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
             {allTags.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-slate-400" />
+              <div className="relative flex items-center min-w-0 lg:min-w-[155px] lg:max-w-[210px]">
+                <Tag className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute start-2.5 shrink-0" />
                 <select
                   data-testid="calendar-tag-filter"
+                  aria-label={t.allTagsFilter}
                   value={selectedTagFilter}
                   onChange={(e) => setSelectedTagFilter(e.target.value)}
-                  className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full h-8 ps-8 pe-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer truncate"
                 >
                   <option value="ALL">{t.allTagsFilter}</option>
                   {allTags.map((tg) => (
@@ -966,13 +1200,19 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
               </div>
             )}
 
-            {!isAgendaView && viewMode !== 'year' && (
-              <span className="hidden md:inline text-[11px] text-slate-500 dark:text-slate-400">
-                {t.calendarDragHint}
-              </span>
+            {hasActiveScopeFilters && (
+              <button
+                type="button"
+                data-testid="calendar-clear-filters-btn"
+                onClick={handleResetFilters}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer sm:col-span-2 lg:col-span-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.resetFilters}</span>
+              </button>
             )}
           </div>
-        </div>
+        )}
 
         {!isAgendaView && showRenewingOnly && totalVisibleOccurrences === 0 && (
           <div

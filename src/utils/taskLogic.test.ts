@@ -3306,6 +3306,96 @@ test('spreadsheetParser extracts multi-sheet Hebrew/Arabic Excel workbooks with 
   assert.equal(decodeDelimitedBuffer(win1255Buf), 'שלום,1');
 });
 
+test('filterCalendarTasks filters by folder/list (including legacy tasks resolved via project), group/project, renewingOnly, and tag', async () => {
+  const { filterCalendarTasks } = await import('./taskLogic.ts');
+
+  const projects = [
+    {
+      id: 'prj-a1',
+      folderId: 'fld-a',
+      name: 'Safety',
+      description: '',
+      createdAt: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 'prj-a2',
+      folderId: 'fld-a',
+      name: 'Maintenance',
+      description: '',
+      createdAt: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 'prj-b1',
+      folderId: 'fld-b',
+      name: 'Finance',
+      description: '',
+      createdAt: '2026-11-01T00:00:00Z',
+    },
+  ];
+
+  const tasks = [
+    makeMockTask({
+      id: 'tsk-1',
+      folderId: 'fld-a',
+      projectId: 'prj-a1',
+      recurrence: { frequency: 'monthly' },
+      tags: [{ id: 'tg-1', label: 'Urgent', color: 'rose' }],
+    }),
+    // Legacy task missing direct folderId — should resolve via prj-a2 -> fld-a
+    makeMockTask({
+      id: 'tsk-2',
+      folderId: undefined,
+      projectId: 'prj-a2',
+      recurrence: { frequency: 'none' },
+      tags: [{ id: 'tg-2', label: 'Routine', color: 'blue' }],
+    }),
+    makeMockTask({
+      id: 'tsk-3',
+      folderId: 'fld-b',
+      projectId: 'prj-b1',
+      recurrence: { frequency: 'weekly' },
+      tags: [{ id: 'tg-3', label: 'Urgent', color: 'rose' }],
+    }),
+  ];
+
+  // ALL passthrough
+  assert.deepEqual(
+    filterCalendarTasks(tasks, projects, {}).map((t) => t.id),
+    ['tsk-1', 'tsk-2', 'tsk-3']
+  );
+
+  // Filter by folder fld-a includes both explicit folderId and project-resolved folderId
+  assert.deepEqual(
+    filterCalendarTasks(tasks, projects, { folderId: 'fld-a' }).map((t) => t.id),
+    ['tsk-1', 'tsk-2']
+  );
+
+  // Filter by folder fld-a + renewingOnly
+  assert.deepEqual(
+    filterCalendarTasks(tasks, projects, {
+      folderId: 'fld-a',
+      renewingOnly: true,
+    }).map((t) => t.id),
+    ['tsk-1']
+  );
+
+  // Filter by specific group/project
+  assert.deepEqual(
+    filterCalendarTasks(tasks, projects, { projectId: 'prj-a2' }).map((t) => t.id),
+    ['tsk-2']
+  );
+
+  // Combine folder + group + tag
+  assert.deepEqual(
+    filterCalendarTasks(tasks, projects, {
+      folderId: 'fld-b',
+      projectId: 'prj-b1',
+      tag: 'urgent',
+    }).map((t) => t.id),
+    ['tsk-3']
+  );
+});
+
 
 
 
