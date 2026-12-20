@@ -14,6 +14,7 @@ import {
   FileDown,
   FileSpreadsheet,
   FileText,
+  FileUp,
   Filter,
   GripVertical,
   Image as ImageIcon,
@@ -84,6 +85,7 @@ interface ProjectDetailViewProps {
   onUpdateProject: (projectId: string, patch: { name?: string; description?: string }) => void;
   onDeleteProject: (projectId: string) => void;
   onOpenNewTaskModal: () => void;
+  onOpenImportModal?: () => void;
   onDuplicateProject?: (projectId: string) => void;
   onMoveProject?: (projectId: string) => void;
   onMoveTask?: (taskId: string) => void;
@@ -138,6 +140,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onUpdateProject,
   onDeleteProject,
   onOpenNewTaskModal,
+  onOpenImportModal,
   onDuplicateProject,
   onMoveProject,
   onMoveTask,
@@ -612,6 +615,19 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{t.addTask}</span>
               </button>
+              {onOpenImportModal && (
+                <button
+                  type="button"
+                  data-testid="project-import-tasks-btn"
+                  onClick={onOpenImportModal}
+                  aria-label={t.importTasksButton}
+                  title={t.importTasksButton}
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileUp className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <span className="hidden md:inline">{t.importTasksButton}</span>
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="project-export-pdf-btn"

@@ -41,6 +41,8 @@ import {
   getGoogleDriveSyncStatus,
   GoogleDriveBackupMeta,
   initGoogleDriveAuth,
+  isGoogleDriveAccountLinked,
+  isGoogleDriveReconnectingSilently,
   listDriveFolders,
   loadGoogleDriveMeta,
   preloadGoogleIdentityScript,
@@ -49,6 +51,7 @@ import {
   signInWithGoogleDrive,
   signOutGoogleDrive,
   subscribeGoogleDriveState,
+  trySilentGoogleDriveReconnect,
   uploadOrOverwriteBackupInDriveFolder,
 } from '../utils/googleDriveBackup';
 
@@ -86,6 +89,9 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
   );
   const [needsAuth, setNeedsAuth] = useState<boolean>(
     () => !getGoogleDriveAccessToken()
+  );
+  const [isReconnecting, setIsReconnecting] = useState<boolean>(() =>
+    isGoogleDriveReconnectingSilently()
   );
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [autoSyncStatus, setAutoSyncStatus] = useState<DriveAutoSyncStatus>(
@@ -153,6 +159,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
       (user) => {
         setAuthUser(user);
         setNeedsAuth(false);
+        setIsReconnecting(false);
         setDriveMeta(loadGoogleDriveMeta());
         setAutoSyncStatus(getGoogleDriveSyncStatus().status);
         setAuthDomainError(null);
@@ -162,6 +169,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
       (user) => {
         setAuthUser(user);
         setNeedsAuth(!getGoogleDriveAccessToken());
+        setIsReconnecting(isGoogleDriveReconnectingSilently());
         setDriveMeta(loadGoogleDriveMeta());
         setAutoSyncStatus(getGoogleDriveSyncStatus().status);
       }
@@ -169,12 +177,14 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
     const unsubscribeState = subscribeGoogleDriveState(() => {
       setDriveMeta(loadGoogleDriveMeta());
       setAutoSyncStatus(getGoogleDriveSyncStatus().status);
+      setIsReconnecting(isGoogleDriveReconnectingSilently());
       const latestUser = getGoogleDriveAuthUser();
-      if (latestUser) {
-        setAuthUser(latestUser);
-      }
+      setAuthUser(latestUser);
       setNeedsAuth(!getGoogleDriveAccessToken());
     });
+    if (isGoogleDriveAccountLinked() && !getGoogleDriveAccessToken()) {
+      void trySilentGoogleDriveReconnect();
+    }
     return () => {
       unsubscribeAuth();
       unsubscribeState();
@@ -850,6 +860,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
     });
 
     const nextMeta = saveGoogleDriveMeta({
+      ...driveMeta,
       isConfigured: true,
       folderId,
       folderName,
@@ -871,6 +882,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
   };
 
   const hasActiveToken = !needsAuth && Boolean(getGoogleDriveAccessToken());
+  const isAccountLinked = hasActiveToken || Boolean(authUser?.email);
 
   return (
     <section
@@ -893,7 +905,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
           </div>
         </div>
 
-        {hasActiveToken && (
+        {hasActiveToken ? (
           <div className="flex items-center gap-2">
             {(autoSyncStatus === 'syncing' || isUploadingToDrive) && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-300">
@@ -906,11 +918,25 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
               {t.driveConnectedBadge}
             </span>
           </div>
-        )}
+        ) : isAccountLinked ? (
+          <div className="flex items-center gap-2">
+            {isReconnecting || isLoggingIn ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-300">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                {t.driveReconnectingBadge}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                {t.driveAccountLinkedPausedBadge}
+              </span>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {/* Authentication Row: Official Sign in with Google button OR connected account */}
-      {!hasActiveToken ? (
+      {!isAccountLinked ? (
         <div className="space-y-3 pt-1">
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -1007,11 +1033,32 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
+            {!hasActiveToken && (
+              <button
+                type="button"
+                data-testid="google-drive-resume-sync-btn"
+                onClick={() => handleSignIn(true)}
+                disabled={isLoggingIn || isReconnecting}
+                className="h-9 px-3.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isLoggingIn || isReconnecting ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>{t.driveResumeSyncButton}</span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="choose-gdrive-folder-btn"
               onClick={handleOpenDrivePicker}
-              className="h-9 px-3.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                hasActiveToken
+                  ? 'bg-blue-600 hover:bg-blue-500 text-white'
+                  : 'border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
             >
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span>{t.chooseDriveFolderButton}</span>
@@ -1086,7 +1133,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {!hasActiveToken && (
+          {!isAccountLinked && (
             <button
               type="button"
               data-testid="gdrive-check-newer-btn"

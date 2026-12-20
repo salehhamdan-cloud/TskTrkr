@@ -230,4 +230,65 @@ export function savePdfBranding(profile: PdfBrandingProfile): boolean {
   }
 }
 
+export type AiModelId =
+  | 'gemini-helium'
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-4-hydrogen';
+
+export interface AiModelOption {
+  id: AiModelId;
+  label: string;
+  badge?: string;
+  isDefault?: boolean;
+}
+
+export const AI_MODEL_STORAGE_KEY = 'masar_ai_model_v1';
+export const DEFAULT_AI_MODEL: AiModelId = 'gemini-helium';
+
+export const AI_MODEL_OPTIONS: AiModelOption[] = [
+  {
+    id: 'gemini-helium',
+    label: 'Gemini 4 Flash',
+    badge: 'gemini-helium',
+    isDefault: true,
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash Lite',
+    badge: 'gemini-3.5-flash-lite',
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    badge: 'gemini-4-hydrogen',
+  },
+];
+
+const VALID_AI_MODEL_IDS = new Set<string>(AI_MODEL_OPTIONS.map((m) => m.id));
+
+export function loadAiModel(): AiModelId {
+  try {
+    const saved = window.localStorage.getItem(AI_MODEL_STORAGE_KEY);
+    if (saved && VALID_AI_MODEL_IDS.has(saved)) {
+      return saved as AiModelId;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_AI_MODEL;
+}
+
+export function saveAiModel(modelId: AiModelId): AiModelId {
+  const safeId: AiModelId = VALID_AI_MODEL_IDS.has(modelId)
+    ? modelId
+    : DEFAULT_AI_MODEL;
+  try {
+    window.localStorage.setItem(AI_MODEL_STORAGE_KEY, safeId);
+  } catch {
+    // ignore storage errors
+  }
+  return safeId;
+}
+
+
 

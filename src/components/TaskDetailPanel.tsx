@@ -19,6 +19,7 @@ import {
   Eye,
   FileDown,
   FileText,
+  FileUp,
   Folder,
   FolderCheck,
   FolderOpen,
@@ -180,6 +181,7 @@ interface TaskDetailPanelProps {
   onAddTagToTask?: (taskId: string, label: string, color: TagColor) => void;
   onRemoveTagFromTask?: (taskId: string, tagId: string) => void;
   onOpenPdfExport?: (preset?: 'full' | 'archive') => void;
+  onOpenImportModal?: () => void;
   onDeleteTask: (taskId: string) => void;
 }
 
@@ -246,6 +248,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   onAddTagToTask,
   onRemoveTagFromTask,
   onOpenPdfExport,
+  onOpenImportModal,
   onDeleteTask,
 }) => {
   const displayTitle = resolveLocalizedText(task.title, task.localizedTitle, lang);
@@ -1530,6 +1533,20 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                       <option value="subTodos">{t.subTodosTitle}</option>
                     </select>
                   </>
+                )}
+
+                {onOpenImportModal && (
+                  <button
+                    type="button"
+                    data-testid="task-import-subtasks-btn"
+                    onClick={onOpenImportModal}
+                    aria-label={t.importTasksButton}
+                    title={t.importTasksButton}
+                    className="h-8 px-2.5 bg-white dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 border border-blue-200 dark:border-slate-700 text-blue-700 dark:text-blue-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <FileUp className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">{t.importTasksButton}</span>
+                  </button>
                 )}
 
                 <button

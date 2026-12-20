@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  Calendar,
   CheckSquare,
   Folder,
   FolderKanban,
   FolderOpen,
   Layers,
-  Lock,
   Menu,
   Plus,
   Search,
@@ -114,8 +114,11 @@ import {
 } from './utils/localFolderSync';
 import {
   getGoogleDriveAccessToken,
+  initGoogleDriveAuth,
+  isGoogleDriveAccountLinked,
   loadGoogleDriveMeta,
   preloadGoogleIdentityScript,
+  trySilentGoogleDriveReconnect,
   uploadOrOverwriteBackupInDriveFolder,
 } from './utils/googleDriveBackup';
 import { incrementEditsSinceBackup } from './utils/backupTools';
@@ -133,9 +136,18 @@ import { ConfirmDeleteModal, ConfirmDeleteState } from './components/ConfirmDele
 import { TrashView } from './components/TrashView';
 import { NotificationCenter } from './components/NotificationCenter';
 import { MoveItemModal, MoveModalTarget } from './components/MoveItemModal';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { FilesLibraryView } from './components/FilesLibraryView';
 import { PdfExportModal, PdfExportTarget } from './components/PdfExportModal';
+import {
+  ImportTasksModal,
+  ImportTasksModalContext,
+} from './components/ImportTasksModal';
+import {
+  applyExtractedTasksToWorkspace,
+  ApplyImportOptions,
+  ExtractedImportPlan,
+} from './utils/taskImport';
 
 export default function App() {
   const [lang, setLangState] = useState<LanguageCode>(() => loadSavedLanguage());
@@ -190,6 +202,10 @@ export default function App() {
   const [pdfExportTarget, setPdfExportTarget] = useState<PdfExportTarget | null>(
     null
   );
+
+  // Smart Task Import modal state (Text / PDF / Excel)
+  const [importModalContext, setImportModalContext] =
+    useState<ImportTasksModalContext>({ isOpen: false });
 
   // Live toast notification banner state
   const [liveToast, setLiveToast] = useState<{
@@ -293,11 +309,53 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const gdriveAutoSyncTimerRef = useRef<number | null>(null);
+  const pendingDriveAutoSyncRef = useRef<{
+    workspace: WorkspaceState;
+    lang: LanguageCode;
+    darkMode: boolean;
+  } | null>(null);
+
   useEffect(() => {
     preloadGoogleIdentityScript();
-  }, []);
+    const unsubDriveAuth = initGoogleDriveAuth((_user, token) => {
+      const pending = pendingDriveAutoSyncRef.current;
+      const latestMeta = loadGoogleDriveMeta();
+      if (pending && token && latestMeta.autoSyncOnChange !== false) {
+        pendingDriveAutoSyncRef.current = null;
+        uploadOrOverwriteBackupInDriveFolder(
+          token,
+          latestMeta.folderId || 'root',
+          latestMeta.folderName || 'My Drive',
+          pending.workspace,
+          pending.lang,
+          pending.darkMode,
+          latestMeta.lastBackupFileId
+        ).catch(() => {
+          // Sync error status is recorded in googleDriveBackup state
+        });
+      }
+    });
 
-  const gdriveAutoSyncTimerRef = useRef<number | null>(null);
+    if (isGoogleDriveAccountLinked()) {
+      void trySilentGoogleDriveReconnect();
+    }
+
+    const handleVisibilityRestore = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        isGoogleDriveAccountLinked() &&
+        !getGoogleDriveAccessToken()
+      ) {
+        void trySilentGoogleDriveReconnect();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRestore);
+    return () => {
+      unsubDriveAuth();
+      document.removeEventListener('visibilitychange', handleVisibilityRestore);
+    };
+  }, []);
 
   const triggerAutomaticBackups = (
     targetWorkspace: WorkspaceState,
@@ -317,19 +375,40 @@ export default function App() {
 
     // Debounced background Google Drive Auto-Backup on Change
     const gdriveMeta = loadGoogleDriveMeta();
-    const gdriveToken = getGoogleDriveAccessToken();
     if (
       !options?.skipGoogleDriveAutoSync &&
       gdriveMeta.autoSyncOnChange !== false &&
-      gdriveToken
+      isGoogleDriveAccountLinked()
     ) {
+      const gdriveToken = getGoogleDriveAccessToken();
+      if (!gdriveToken) {
+        // Queue latest state and silently restore the Google Drive token so changes sync automatically
+        pendingDriveAutoSyncRef.current = {
+          workspace: targetWorkspace,
+          lang: targetLang,
+          darkMode: targetDarkMode,
+        };
+        void trySilentGoogleDriveReconnect();
+        return;
+      }
+
       if (gdriveAutoSyncTimerRef.current) {
         window.clearTimeout(gdriveAutoSyncTimerRef.current);
       }
       gdriveAutoSyncTimerRef.current = window.setTimeout(() => {
         const latestToken = getGoogleDriveAccessToken();
         const latestMeta = loadGoogleDriveMeta();
-        if (!latestToken || latestMeta.autoSyncOnChange === false) return;
+        if (!latestToken || latestMeta.autoSyncOnChange === false) {
+          if (!latestToken && latestMeta.autoSyncOnChange !== false) {
+            pendingDriveAutoSyncRef.current = {
+              workspace: targetWorkspace,
+              lang: targetLang,
+              darkMode: targetDarkMode,
+            };
+            void trySilentGoogleDriveReconnect();
+          }
+          return;
+        }
         uploadOrOverwriteBackupInDriveFolder(
           latestToken,
           latestMeta.folderId || 'root',
@@ -353,6 +432,23 @@ export default function App() {
     const nextDark = overrides?.darkMode ?? isDarkMode;
     incrementEditsSinceBackup();
     triggerAutomaticBackups(workspace, nextLang, nextDark);
+  };
+
+  const handleConfirmTaskImport = (
+    plan: ExtractedImportPlan,
+    options: ApplyImportOptions
+  ) => {
+    const result = applyExtractedTasksToWorkspace(workspace, plan, options);
+    commitWorkspace(() => result.state);
+    setImportModalContext({ isOpen: false });
+    if (result.targetNode) {
+      setSelectedNode(result.targetNode);
+    }
+    showToast(
+      t.importTasksButton,
+      t.importSuccessToast.replace('{count}', String(result.importedCount)),
+      result.targetNode
+    );
   };
 
   const commitWorkspace = (
@@ -2006,20 +2102,24 @@ export default function App() {
               <Search className="w-4 h-4 shrink-0" />
             </button>
 
-            {/* Install App (Android / iOS) Button */}
-            <PWAInstallButton t={t} variant="compact" />
-
-            {/* Lock App Button */}
+            {/* Settings Button */}
             <button
               type="button"
-              data-testid="header-lock-btn"
-              onClick={handleLockApp}
-              aria-label={t.lockAppButton}
-              title={t.lockAppButton}
-              className="h-8 w-8 sm:h-9 sm:w-9 xl:w-auto xl:px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center justify-center gap-1.5 text-xs font-medium transition-colors shrink-0 cursor-pointer"
+              data-testid="header-settings-btn"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setSelectedNode({ type: 'settings' });
+              }}
+              aria-label={t.settingsNav}
+              title={t.settingsNav}
+              className={`h-8 w-8 sm:h-9 sm:w-9 xl:w-auto xl:px-2.5 rounded-lg border inline-flex items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
+                selectedNode.type === 'settings'
+                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
             >
-              <Lock className="w-4 h-4 shrink-0" />
-              <span className="hidden xl:inline">{t.lockAppButton}</span>
+              <Settings className="w-4 h-4 shrink-0" />
+              <span className="hidden xl:inline">{t.mobileNavSettings}</span>
             </button>
 
             {/* Primary Action: New Task */}
@@ -2180,6 +2280,17 @@ export default function App() {
               onTogglePinProject={handleTogglePinProject}
               onTogglePinTask={handleTogglePinTask}
               onToggleTaskDone={handleToggleTaskDone}
+              onOpenImportModal={() =>
+                setImportModalContext({
+                  isOpen: true,
+                  defaultFolderId:
+                    activeFolder?.id ||
+                    activeProject?.folderId ||
+                    activeTask?.folderId,
+                  defaultProjectId: activeProject?.id || activeTask?.projectId,
+                  defaultTaskId: activeTask?.id,
+                })
+              }
             />
           </div>
         </div>
@@ -2243,6 +2354,18 @@ export default function App() {
                   onMoveTask={(taskId) => {
                     setIsMobileSidebarOpen(false);
                     setMoveModalTarget({ type: 'task', taskId });
+                  }}
+                  onOpenImportModal={() => {
+                    setIsMobileSidebarOpen(false);
+                    setImportModalContext({
+                      isOpen: true,
+                      defaultFolderId:
+                        activeFolder?.id ||
+                        activeProject?.folderId ||
+                        activeTask?.folderId,
+                      defaultProjectId: activeProject?.id || activeTask?.projectId,
+                      defaultTaskId: activeTask?.id,
+                    });
                   }}
                   onDuplicateTask={(taskId) => {
                     setIsMobileSidebarOpen(false);
@@ -2323,6 +2446,7 @@ export default function App() {
             <CalendarTimelineView
               tasks={workspace.tasks}
               projects={workspace.projects}
+              folders={workspace.folders}
               lang={lang}
               t={t}
               onSelectNode={setSelectedNode}
@@ -2435,6 +2559,14 @@ export default function App() {
                   projectId: activeProject.id,
                 })
               }
+              onOpenImportModal={() =>
+                setImportModalContext({
+                  isOpen: true,
+                  defaultMode: 'existing_group',
+                  defaultFolderId: activeProject.folderId,
+                  defaultProjectId: activeProject.id,
+                })
+              }
               onDuplicateProject={(projectId) => handleDuplicateProject(projectId, true)}
               onMoveProject={(projectId) =>
                 setMoveModalTarget({ type: 'project', projectId })
@@ -2510,6 +2642,15 @@ export default function App() {
               onAnnotatePhoto={handleAnnotatePhoto}
               onUpdateTaskMeta={handleUpdateTaskMeta}
               onToggleTaskDone={handleToggleTaskDone}
+              onOpenImportModal={() =>
+                setImportModalContext({
+                  isOpen: true,
+                  defaultMode: 'existing_task_subtasks',
+                  defaultFolderId: activeTask.folderId,
+                  defaultProjectId: activeTask.projectId,
+                  defaultTaskId: activeTask.id,
+                })
+              }
               onOpenPdfExport={(preset) =>
                 setPdfExportTarget({
                   mode: 'task',
@@ -2628,43 +2769,40 @@ export default function App() {
 
         <button
           type="button"
-          data-testid="mobile-nav-notifications"
+          data-testid="mobile-nav-calendar"
+          aria-label={t.calendarNav}
+          title={t.calendarNav}
           onClick={() => {
             setIsMobileSidebarOpen(false);
-            setSelectedNode({ type: 'notifications' });
+            setSelectedNode({ type: 'calendar' });
           }}
-          className={`relative flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
-            selectedNode.type === 'notifications' && !isMobileSidebarOpen
+          className={`flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
+            selectedNode.type === 'calendar' && !isMobileSidebarOpen
               ? 'text-blue-600 dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <div className="relative">
-            <Bell className="w-5 h-5" />
-            {unreadNotificationsCount > 0 && (
-              <span className="absolute -top-1 -end-2 min-w-[16px] h-4 px-1 rounded-md bg-blue-600 text-white font-mono tabular-nums text-[9px] font-bold flex items-center justify-center">
-                {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
-              </span>
-            )}
-          </div>
-          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavAlerts}</span>
+          <Calendar className="w-5 h-5" />
+          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavCalendar}</span>
         </button>
 
         <button
           type="button"
-          data-testid="mobile-nav-settings"
+          data-testid="mobile-nav-files"
+          aria-label={t.filesLibraryNav}
+          title={t.filesLibraryNav}
           onClick={() => {
             setIsMobileSidebarOpen(false);
-            setSelectedNode({ type: 'settings' });
+            setSelectedNode({ type: 'files' });
           }}
           className={`flex flex-col items-center justify-center min-h-[44px] rounded-xl transition-colors cursor-pointer ${
-            selectedNode.type === 'settings' && !isMobileSidebarOpen
+            selectedNode.type === 'files' && !isMobileSidebarOpen
               ? 'text-blue-600 dark:text-blue-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Settings className="w-5 h-5" />
-          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavSettings}</span>
+          <FolderOpen className="w-5 h-5" />
+          <span className="text-[10px] mt-0.5 truncate max-w-[64px]">{t.mobileNavFiles}</span>
         </button>
       </nav>
 
@@ -2681,6 +2819,16 @@ export default function App() {
         onClose={() => setNewTaskContext({ isOpen: false })}
         onCreateTask={handleCreateTask}
         onDeleteTemplate={handleDeleteTemplate}
+      />
+
+      {/* Smart Task Import Modal (Text / PDF / Excel) */}
+      <ImportTasksModal
+        context={importModalContext}
+        workspace={workspace}
+        lang={lang}
+        t={t}
+        onClose={() => setImportModalContext({ isOpen: false })}
+        onConfirmImport={handleConfirmTaskImport}
       />
 
       {/* Move Task / Group Modal */}

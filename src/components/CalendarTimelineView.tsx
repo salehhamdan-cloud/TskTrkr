@@ -4,6 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  FileDown,
+  FileSpreadsheet,
   GripVertical,
   LayoutGrid,
   Layers,
@@ -14,6 +16,7 @@ import {
   Tag,
 } from 'lucide-react';
 import {
+  FolderItem,
   LanguageCode,
   ProjectGroupItem,
   SelectedSidebarNode,
@@ -35,10 +38,15 @@ import {
   getTaskCalendarDatesInRange,
   isRecurringTask,
 } from '../utils/taskLogic';
+import {
+  exportCalendarToExcelCsv,
+  exportCalendarToPdf,
+} from '../utils/pdfExport';
 
 interface CalendarTimelineViewProps {
   tasks: TaskItem[];
   projects: ProjectGroupItem[];
+  folders?: FolderItem[];
   lang: LanguageCode;
   t: TranslationDictionary;
   onSelectNode: (node: SelectedSidebarNode) => void;
@@ -105,6 +113,7 @@ function getMonthDateRange(year: number, monthZero: number): {
 export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
   tasks,
   projects,
+  folders = [],
   lang,
   t,
   onSelectNode,
@@ -129,6 +138,7 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverDateStr, setDragOverDateStr] = useState<string | null>(null);
   const [rescheduledToast, setRescheduledToast] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
 
   const parsedAnchor = useMemo(() => {
     const parts = anchorDateStr.split('-').map((n) => parseInt(n, 10));
@@ -229,13 +239,15 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
     return map;
   }, [filteredTasks, visibleDateRange]);
 
-  const totalVisibleOccurrences = useMemo(() => {
-    let count = 0;
-    occurrencesByDate.forEach((entries) => {
-      count += entries.length;
+  const visibleCalendarEntries = useMemo(() => {
+    const entries: CalendarOccurrenceEntry[] = [];
+    occurrencesByDate.forEach((dayEntries) => {
+      entries.push(...dayEntries);
     });
-    return count;
+    return entries;
   }, [occurrencesByDate]);
+
+  const totalVisibleOccurrences = visibleCalendarEntries.length;
 
   const weekdayLabels = useMemo(() => {
     if (lang === 'ar') {
@@ -299,6 +311,63 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
       return `${parsedAnchor.year}-${String(parsedAnchor.monthZero + 1).padStart(2, '0')}`;
     }
   }, [parsedAnchor, locale, viewMode, weekCells]);
+
+  const calendarExportMeta = useMemo(() => {
+    const scopeParts = [
+      showRenewingOnly ? t.calendarRenewingOnlyFilter : t.calendarAllTasksFilter,
+    ];
+    if (selectedTagFilter !== 'ALL') {
+      scopeParts.push(`#${selectedTagFilter}`);
+    }
+    return {
+      periodLabel: headerPeriodLabel,
+      rangeStart: visibleDateRange.start,
+      rangeEnd: visibleDateRange.end,
+      scopeLabel: scopeParts.join(' · '),
+      viewMode,
+    };
+  }, [
+    showRenewingOnly,
+    selectedTagFilter,
+    headerPeriodLabel,
+    visibleDateRange.start,
+    visibleDateRange.end,
+    viewMode,
+    t.calendarRenewingOnlyFilter,
+    t.calendarAllTasksFilter,
+  ]);
+
+  const handleExportCalendarPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      await exportCalendarToPdf(
+        visibleCalendarEntries,
+        calendarExportMeta,
+        projects,
+        folders,
+        lang,
+        t
+      );
+      setRescheduledToast(`${t.exportPdfButton} · ${headerPeriodLabel}`);
+      setTimeout(() => setRescheduledToast(null), 2600);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleExportCalendarExcel = () => {
+    exportCalendarToExcelCsv(
+      visibleCalendarEntries,
+      calendarExportMeta,
+      projects,
+      folders,
+      lang,
+      t
+    );
+    setRescheduledToast(`${t.exportExcelCsvButton} · ${headerPeriodLabel}`);
+    setTimeout(() => setRescheduledToast(null), 2600);
+  };
 
   const buildAgendaDayGroup = (
     dateStr: string,
@@ -774,10 +843,35 @@ export const CalendarTimelineView: React.FC<CalendarTimelineViewProps> = ({
 
             <button
               type="button"
+              data-testid="calendar-export-pdf-btn"
+              onClick={handleExportCalendarPdf}
+              disabled={isExportingPdf}
+              aria-label={t.exportPdfButton}
+              title={t.exportPdfButton}
+              className="h-8 xl:h-9 px-2.5 xl:px-3 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <FileDown className="w-3.5 h-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span className="hidden sm:inline">{t.exportPdfButton}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="calendar-export-excel-btn"
+              onClick={handleExportCalendarExcel}
+              aria-label={t.exportExcelCsvButton}
+              title={t.exportExcelCsvButton}
+              className="h-8 xl:h-9 px-2.5 xl:px-3 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span className="hidden sm:inline">{t.exportExcelCsvButton}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenNewTaskModal}
               aria-label={t.newTaskButton}
               title={t.newTaskButton}
-              className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+              className="h-8 w-8 xl:h-9 xl:w-auto xl:px-3.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden xl:inline">{t.newTaskButton}</span>

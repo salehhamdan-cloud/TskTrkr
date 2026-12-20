@@ -20,6 +20,7 @@ import {
   filterTasksForPdfExport,
   formatDateTimeStamp,
   formatFileSize,
+  formatRecurrenceSummary,
 } from './taskLogic';
 import { loadPdfBranding } from './offlineStorage';
 
@@ -1395,4 +1396,303 @@ export function exportTasksToExcelCsv(
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+
+export interface CalendarExportEntry {
+  task: TaskItem;
+  dateStr: string;
+  isProjected: boolean;
+}
+
+export interface CalendarExportMeta {
+  periodLabel: string;
+  rangeStart: string;
+  rangeEnd: string;
+  scopeLabel: string;
+  viewMode: 'year' | 'month' | 'week';
+}
+
+function escapeCalendarCsvCell(value: string | number): string {
+  const str = String(value ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function sortCalendarExportEntries(
+  entries: CalendarExportEntry[],
+  lang: LanguageCode
+): CalendarExportEntry[] {
+  return [...entries].sort((a, b) => {
+    const byDate = a.dateStr.localeCompare(b.dateStr);
+    if (byDate !== 0) return byDate;
+    const timeA = a.task.dueTime || '99:99';
+    const timeB = b.task.dueTime || '99:99';
+    const byTime = timeA.localeCompare(timeB);
+    if (byTime !== 0) return byTime;
+    const titleA = resolveLocalizedText(a.task.title, a.task.localizedTitle, lang);
+    const titleB = resolveLocalizedText(b.task.title, b.task.localizedTitle, lang);
+    return titleA.localeCompare(titleB);
+  });
+}
+
+function formatCalendarTaskProgressLabel(
+  task: TaskItem,
+  t: TranslationDictionary
+): string {
+  if (task.simpleCompletion) {
+    return task.status === 'completed'
+      ? t.taskStatusDoneShort
+      : t.taskStatusNotDoneShort;
+  }
+  return `${calculateTaskProgress(task)}%`;
+}
+
+/**
+ * Pure builder for Calendar PDF report lines (grouped chronologically by date).
+ */
+export function buildCalendarPdfReportLines(
+  entries: CalendarExportEntry[],
+  meta: CalendarExportMeta,
+  projects: ProjectGroupItem[],
+  folders: FolderItem[],
+  lang: LanguageCode,
+  t: TranslationDictionary
+): ReportLine[] {
+  const folderMap = new Map(
+    folders.map((f) => [f.id, resolveLocalizedText(f.name, f.localizedName, lang)])
+  );
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const sorted = sortCalendarExportEntries(entries, lang);
+  const projectedCount = sorted.filter((e) => e.isProjected).length;
+
+  const lines: ReportLine[] = [
+    {
+      text: `${meta.periodLabel} (${meta.rangeStart} – ${meta.rangeEnd})`,
+      size: 20,
+      weight: 'bold',
+      color: '#0F172A',
+    },
+    {
+      text: `${meta.scopeLabel} · ${sorted.length} ${t.taskTypeLabel}${
+        projectedCount > 0 ? ` · ${projectedCount} ${t.calendarProjectedBadge}` : ''
+      }`,
+      size: 15,
+      weight: 'normal',
+      color: '#475569',
+    },
+  ];
+
+  if (sorted.length === 0) {
+    lines.push({
+      text: t.calendarNoTasksOnDay,
+      size: 16,
+      weight: 'normal',
+      color: '#64748B',
+      dividerBefore: true,
+    });
+    return lines;
+  }
+
+  const byDate = new Map<string, CalendarExportEntry[]>();
+  for (const entry of sorted) {
+    const bucket = byDate.get(entry.dateStr) || [];
+    bucket.push(entry);
+    byDate.set(entry.dateStr, bucket);
+  }
+
+  for (const [dateStr, dayEntries] of byDate.entries()) {
+    lines.push({
+      text: `${dateStr}  (${dayEntries.length})`,
+      size: 18,
+      weight: 'bold',
+      color: '#1E3A8A',
+      dividerBefore: true,
+    });
+
+    for (const entry of dayEntries) {
+      const { task, isProjected } = entry;
+      const title = resolveLocalizedText(task.title, task.localizedTitle, lang);
+      const proj = task.projectId ? projectMap.get(task.projectId) : undefined;
+      const projName = proj
+        ? resolveLocalizedText(proj.name, proj.localizedName, lang)
+        : '';
+      const folderName = proj ? folderMap.get(proj.folderId) || '' : '';
+      const locationPath = [folderName, projName].filter(Boolean).join(' / ');
+      const progressText = formatCalendarTaskProgressLabel(task, t);
+      const progNum = calculateTaskProgress(task);
+      const prefix = isProjected ? `[${t.calendarProjectedBadge}] ` : '';
+
+      lines.push({
+        text: `${prefix}${title} (${progressText})`,
+        size: 17,
+        weight: 'bold',
+        color: isProjected ? '#5B21B6' : '#0F172A',
+        progressBar: isProjected || task.simpleCompletion ? undefined : progNum,
+      });
+
+      const metaParts: string[] = [];
+      if (task.dueTime) metaParts.push(task.dueTime);
+      if (locationPath) metaParts.push(locationPath);
+      metaParts.push(getStatusLabel(task.status, t));
+      metaParts.push(getPriorityLabel(task.priority, t));
+      const recurrenceText = formatRecurrenceSummary(task.recurrence, t);
+      if (recurrenceText) metaParts.push(recurrenceText);
+      if (task.tags && task.tags.length > 0) {
+        metaParts.push(task.tags.map((tg) => `#${tg.label}`).join(' '));
+      }
+
+      lines.push({
+        text: metaParts.join(' · '),
+        size: 14,
+        weight: 'normal',
+        color: '#64748B',
+        indent: 1,
+      });
+    }
+  }
+
+  return lines;
+}
+
+/**
+ * Exports the currently visible calendar schedule (including projected recurring tasks)
+ * as a clean multi-language PDF report.
+ */
+export async function exportCalendarToPdf(
+  entries: CalendarExportEntry[],
+  meta: CalendarExportMeta,
+  projects: ProjectGroupItem[],
+  folders: FolderItem[],
+  lang: LanguageCode,
+  t: TranslationDictionary
+): Promise<void> {
+  const lines = buildCalendarPdfReportLines(entries, meta, projects, folders, lang, t);
+
+  const uniqueTasks = new Map<string, TaskItem>();
+  for (const entry of entries) {
+    if (!entry.isProjected && !uniqueTasks.has(entry.task.id)) {
+      uniqueTasks.set(entry.task.id, entry.task);
+    }
+  }
+  const sourceTasks =
+    uniqueTasks.size > 0
+      ? Array.from(uniqueTasks.values())
+      : Array.from(new Map(entries.map((e) => [e.task.id, e.task])).values());
+  const avgProgress =
+    sourceTasks.length > 0
+      ? Math.round(
+          sourceTasks.reduce((acc, tsk) => acc + calculateTaskProgress(tsk), 0) /
+            sourceTasks.length
+        )
+      : 0;
+
+  const safeStart = meta.rangeStart.replace(/[^0-9A-Za-z_-]+/g, '_');
+  const filename = `calendar_${meta.viewMode}_${safeStart}.pdf`;
+
+  await renderReportToPdf(
+    `${t.calendarTitle} — ${meta.periodLabel}`,
+    `${t.appName} · ${meta.scopeLabel}`,
+    avgProgress,
+    lines,
+    lang,
+    filename,
+    t.pdfPreparedByLabel
+  );
+}
+
+/**
+ * Pure RFC-4180 CSV spreadsheet builder for the visible calendar schedule
+ * (suitable for Microsoft Excel with UTF-8 BOM).
+ */
+export function buildCalendarCsvReport(
+  entries: CalendarExportEntry[],
+  projects: ProjectGroupItem[],
+  folders: FolderItem[],
+  lang: LanguageCode,
+  t: TranslationDictionary
+): string {
+  const folderMap = new Map(
+    folders.map((f) => [f.id, resolveLocalizedText(f.name, f.localizedName, lang)])
+  );
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const sorted = sortCalendarExportEntries(entries, lang);
+
+  const headers = [
+    'Date',
+    'Time',
+    'Entry Type',
+    'Folder / List',
+    'Project Group',
+    'Task Title',
+    'Status',
+    'Priority',
+    'Progress',
+    'Recurrence',
+    'Tags',
+  ];
+
+  const rows: string[] = [headers.map(escapeCalendarCsvCell).join(',')];
+
+  for (const entry of sorted) {
+    const { task, dateStr, isProjected } = entry;
+    const proj = task.projectId ? projectMap.get(task.projectId) : undefined;
+    const projName = proj
+      ? resolveLocalizedText(proj.name, proj.localizedName, lang)
+      : '';
+    const folderName = proj ? folderMap.get(proj.folderId) || '' : '';
+    const title = resolveLocalizedText(task.title, task.localizedTitle, lang);
+    const recurrenceText = formatRecurrenceSummary(task.recurrence, t);
+    const tagsText = (task.tags || []).map((tg) => tg.label).join('; ');
+
+    rows.push(
+      [
+        dateStr,
+        task.dueTime || '',
+        isProjected ? t.calendarProjectedBadge : t.dueDateLabel,
+        folderName,
+        projName,
+        title,
+        getStatusLabel(task.status, t),
+        getPriorityLabel(task.priority, t),
+        formatCalendarTaskProgressLabel(task, t),
+        recurrenceText,
+        tagsText,
+      ]
+        .map(escapeCalendarCsvCell)
+        .join(',')
+    );
+  }
+
+  return rows.join('\r\n');
+}
+
+/**
+ * Triggers a browser download of an Excel-compatible UTF-8 BOM CSV file for the calendar.
+ */
+export function exportCalendarToExcelCsv(
+  entries: CalendarExportEntry[],
+  meta: CalendarExportMeta,
+  projects: ProjectGroupItem[],
+  folders: FolderItem[],
+  lang: LanguageCode,
+  t: TranslationDictionary,
+  filename?: string
+): void {
+  const csvContent = buildCalendarCsvReport(entries, projects, folders, lang, t);
+  const bomAndCsv = `\uFEFF${csvContent}`;
+  const blob = new Blob([bomAndCsv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const safeStart = meta.rangeStart.replace(/[^0-9A-Za-z_-]+/g, '_');
+  const resolvedName =
+    filename || `calendar_${meta.viewMode}_${safeStart}.csv`;
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = resolvedName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 

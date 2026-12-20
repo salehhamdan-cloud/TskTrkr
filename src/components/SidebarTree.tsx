@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileUp,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -67,6 +68,7 @@ interface SidebarTreeProps {
   onTogglePinTask?: (taskId: string) => void;
   onToggleTaskDone?: (taskId: string) => void;
   onDeleteTask?: (taskId: string) => void;
+  onOpenImportModal?: () => void;
 }
 
 export const SidebarTree: React.FC<SidebarTreeProps> = ({
@@ -93,6 +95,7 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
   onOpenNewTaskForProject,
   onMoveProject,
   onTogglePinProject,
+  onOpenImportModal,
 }) => {
   const pinnedProjects = projects.filter((p) => p.pinned);
 
@@ -328,6 +331,20 @@ export const SidebarTree: React.FC<SidebarTreeProps> = ({
             </span>
           )}
         </button>
+
+        {onOpenImportModal && (
+          <button
+            type="button"
+            data-testid="sidebar-import-tasks-btn"
+            onClick={onOpenImportModal}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/35 hover:bg-blue-100/80 dark:hover:bg-blue-950/60 border border-blue-200/70 dark:border-blue-900/60 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2.5 truncate">
+              <FileUp className="w-4 h-4 shrink-0" />
+              <span className="truncate">{t.importTasksButton}</span>
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

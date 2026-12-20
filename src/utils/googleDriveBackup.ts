@@ -1,8 +1,10 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   User,
 } from 'firebase/auth';
@@ -155,29 +157,101 @@ export function clearGoogleDriveMeta(): GoogleDriveBackupMeta {
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
+// Explicitly persist Firebase Auth across browser / PWA restarts on mobile and desktop
+if (typeof window !== 'undefined') {
+  setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Fallback gracefully in restricted environments
+  });
+}
+
 /**
  * Builds the Firebase GoogleAuthProvider.
- * Uses `select_account` by default so signing in on a second device (Phone + PC)
- * reuses the user's existing Google Drive grant without invalidating tokens on other devices.
+ * Uses `select_account` by default (with `login_hint` if an account is already linked)
+ * so signing in on a second device (Phone + PC) reuses the user's existing Google Drive grant
+ * without invalidating tokens on other devices.
  * Only uses `consent` when explicitly requested after a missing-scope check.
  */
-function createDriveAuthProvider(forceConsent = false): GoogleAuthProvider {
+function createDriveAuthProvider(
+  forceConsent = false,
+  loginHint?: string
+): GoogleAuthProvider {
   const authProvider = new GoogleAuthProvider();
   SCOPES.forEach((scope) => authProvider.addScope(scope));
-  authProvider.setCustomParameters({
+  const params: Record<string, string> = {
     prompt: forceConsent ? 'consent' : 'select_account',
     include_granted_scopes: 'true',
-  });
+  };
+  if (loginHint && !forceConsent) {
+    params.login_hint = loginHint;
+  }
+  authProvider.setCustomParameters(params);
   return authProvider;
 }
 
 // Strictly in-memory OAuth access token cache (never stored in localStorage or sessionStorage)
 let isSigningIn = false;
+let isReconnectingSilently = false;
 let cachedAccessToken: string | null = null;
+let cachedTokenExpiresAt = 0;
 let cachedDriveUser: DriveAuthUserInfo | null = null;
 let preferDirectGisFallback = false;
 let currentSyncStatus: DriveAutoSyncStatus = 'idle';
 let lastSyncErrorMessage: string | null = null;
+let silentReconnectPromise: Promise<{
+  userInfo: DriveAuthUserInfo;
+  accessToken: string;
+} | null> | null = null;
+let silentRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Pure helper to determine whether an in-memory access token is still fresh.
+ */
+export function isDriveTokenFresh(
+  token: string | null,
+  expiresAtMs: number,
+  nowMs = Date.now(),
+  bufferMs = 60_000
+): boolean {
+  if (!token) return false;
+  if (expiresAtMs <= 0) return true;
+  return nowMs < expiresAtMs - bufferMs;
+}
+
+function clearCachedDriveToken(): void {
+  cachedAccessToken = null;
+  cachedTokenExpiresAt = 0;
+  if (silentRefreshTimer) {
+    clearTimeout(silentRefreshTimer);
+    silentRefreshTimer = null;
+  }
+}
+
+function setCachedDriveToken(token: string, expiresInSeconds = 3300): void {
+  cachedAccessToken = token;
+  const ttlSeconds =
+    Number.isFinite(expiresInSeconds) && expiresInSeconds > 120
+      ? expiresInSeconds
+      : 3300;
+  cachedTokenExpiresAt = Date.now() + ttlSeconds * 1000;
+
+  if (silentRefreshTimer) {
+    clearTimeout(silentRefreshTimer);
+    silentRefreshTimer = null;
+  }
+
+  // Proactively refresh silently ~3 minutes before expiry while the app stays open
+  if (typeof window !== 'undefined') {
+    const refreshDelayMs = Math.max(60_000, (ttlSeconds - 180) * 1000);
+    silentRefreshTimer = setTimeout(() => {
+      if (
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible'
+      ) {
+        void trySilentGoogleDriveReconnect();
+      }
+    }, refreshDelayMs);
+  }
+}
 
 export function getGoogleDriveSyncStatus(): {
   status: DriveAutoSyncStatus;
@@ -195,17 +269,39 @@ export function setGoogleDriveSyncStatus(
   notifyDriveStateListeners();
 }
 
+export function isGoogleDriveReconnectingSilently(): boolean {
+  return isReconnectingSilently;
+}
+
 export function getGoogleDriveAuthUser(): DriveAuthUserInfo | null {
   if (cachedDriveUser) return cachedDriveUser;
+  const firebaseUser = auth.currentUser;
+  if (firebaseUser?.email || firebaseUser?.displayName) {
+    return {
+      email:
+        firebaseUser.email || firebaseUser.displayName || 'Google Drive User',
+      displayName:
+        firebaseUser.displayName || firebaseUser.email || 'Google Account',
+    };
+  }
   const meta = loadGoogleDriveMeta();
   if (meta.connectedEmail || meta.connectedDisplayName) {
     return {
-      email: meta.connectedEmail || meta.connectedDisplayName || 'Google Drive User',
+      email:
+        meta.connectedEmail || meta.connectedDisplayName || 'Google Drive User',
       displayName:
         meta.connectedDisplayName || meta.connectedEmail || 'Google Account',
     };
   }
   return null;
+}
+
+/**
+ * Returns true if the user has a linked Google account (either via persisted Firebase Auth
+ * or remembered Drive metadata) and has not explicitly signed out.
+ */
+export function isGoogleDriveAccountLinked(): boolean {
+  return Boolean(getGoogleDriveAuthUser()?.email);
 }
 
 export function createInsufficientScopeError(): Error {
@@ -307,7 +403,7 @@ async function verifyAndFetchDriveUserProfile(
   );
 
   if (res.status === 401) {
-    cachedAccessToken = null;
+    clearCachedDriveToken();
     const err = new Error('AUTH_EXPIRED');
     (err as any).code = 'AUTH_EXPIRED';
     throw err;
@@ -376,13 +472,16 @@ export function requestGisAccessTokenDirect(
   return new Promise((resolve, reject) => {
     try {
       const savedMeta = loadGoogleDriveMeta();
+      const hintEmail =
+        savedMeta.connectedEmail || auth.currentUser?.email || undefined;
       const tokenClient = oauth2.initTokenClient({
         client_id: GOOGLE_OAUTH_CLIENT_ID,
         scope: SCOPES.join(' '),
         include_granted_scopes: true,
-        hint: savedMeta.connectedEmail || undefined,
+        hint: hintEmail,
         callback: async (tokenResponse: {
           access_token?: string;
+          expires_in?: number | string;
           error?: string;
           scope?: string;
         }) => {
@@ -403,7 +502,7 @@ export function requestGisAccessTokenDirect(
               'https://www.googleapis.com/auth/drive.file'
             )
           ) {
-            cachedAccessToken = null;
+            clearCachedDriveToken();
             reject(createInsufficientScopeError());
             return;
           }
@@ -412,13 +511,14 @@ export function requestGisAccessTokenDirect(
             const userInfo = await verifyAndFetchDriveUserProfile(
               tokenResponse.access_token
             );
-            cachedAccessToken = tokenResponse.access_token;
+            const expiresInSec = Number(tokenResponse.expires_in) || 3500;
+            setCachedDriveToken(tokenResponse.access_token, expiresInSec);
             cachedDriveUser = userInfo;
             recordSignedInUserInMeta(userInfo);
             notifyDriveStateListeners();
-            resolve({ userInfo, accessToken: cachedAccessToken });
+            resolve({ userInfo, accessToken: tokenResponse.access_token });
           } catch (verifyErr) {
-            cachedAccessToken = null;
+            clearCachedDriveToken();
             reject(verifyErr);
           }
         },
@@ -441,6 +541,152 @@ export function requestGisAccessTokenDirect(
       reject(createDomainAuthError());
     }
   });
+}
+
+/**
+ * Attempts to obtain a fresh Google Drive access token silently via Google Identity Services
+ * (`prompt: ''` with `hint: email`) without showing the account chooser or consent screen.
+ * Resolves to `null` (never throws) if the browser blocks background popups or interaction is needed.
+ */
+async function requestGisSilentToken(
+  hintEmail?: string,
+  timeoutMs = 8000
+): Promise<{
+  userInfo: DriveAuthUserInfo;
+  accessToken: string;
+} | null> {
+  if (typeof window === 'undefined' || !GOOGLE_OAUTH_CLIENT_ID) {
+    return null;
+  }
+
+  let oauth2: any = (window as any).google?.accounts?.oauth2;
+  if (!oauth2) {
+    try {
+      oauth2 = await ensureGisScriptLoaded();
+    } catch {
+      return null;
+    }
+  }
+
+  if (!oauth2?.initTokenClient) {
+    return null;
+  }
+
+  const resolvedHint =
+    hintEmail ||
+    auth.currentUser?.email ||
+    loadGoogleDriveMeta().connectedEmail ||
+    undefined;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (
+      value: { userInfo: DriveAuthUserInfo; accessToken: string } | null
+    ) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+
+    const timer = setTimeout(() => finish(null), timeoutMs);
+
+    try {
+      const tokenClient = oauth2.initTokenClient({
+        client_id: GOOGLE_OAUTH_CLIENT_ID,
+        scope: SCOPES.join(' '),
+        include_granted_scopes: true,
+        hint: resolvedHint,
+        callback: async (tokenResponse: {
+          access_token?: string;
+          expires_in?: number | string;
+          error?: string;
+          scope?: string;
+        }) => {
+          if (tokenResponse.error || !tokenResponse.access_token) {
+            finish(null);
+            return;
+          }
+
+          if (
+            typeof oauth2.hasGrantedAnyScope === 'function' &&
+            !oauth2.hasGrantedAnyScope(
+              tokenResponse,
+              'https://www.googleapis.com/auth/drive',
+              'https://www.googleapis.com/auth/drive.file'
+            )
+          ) {
+            finish(null);
+            return;
+          }
+
+          try {
+            const fallbackUser = getGoogleDriveAuthUser() || undefined;
+            const userInfo = await verifyAndFetchDriveUserProfile(
+              tokenResponse.access_token,
+              fallbackUser
+            );
+            const expiresInSec = Number(tokenResponse.expires_in) || 3500;
+            setCachedDriveToken(tokenResponse.access_token, expiresInSec);
+            cachedDriveUser = userInfo;
+            recordSignedInUserInMeta(userInfo);
+            notifyDriveStateListeners();
+            finish({ userInfo, accessToken: tokenResponse.access_token });
+          } catch {
+            clearCachedDriveToken();
+            finish(null);
+          }
+        },
+        error_callback: () => {
+          finish(null);
+        },
+      });
+
+      tokenClient.requestAccessToken({ prompt: '' });
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+/**
+ * Safely attempts to silently restore the in-memory Google Drive access token
+ * for an already-linked Google account (e.g., after reopening the app or returning from background).
+ * Deduplicates concurrent calls and never shows errors if the browser blocks background popups.
+ */
+export async function trySilentGoogleDriveReconnect(): Promise<{
+  userInfo: DriveAuthUserInfo;
+  accessToken: string;
+} | null> {
+  if (isDriveTokenFresh(cachedAccessToken, cachedTokenExpiresAt)) {
+    const info = getGoogleDriveAuthUser() || {
+      email: 'Google Drive Connected',
+      displayName: 'Google Account',
+    };
+    return { userInfo: info, accessToken: cachedAccessToken! };
+  }
+
+  if (!isGoogleDriveAccountLinked() || isSigningIn) {
+    return null;
+  }
+
+  if (silentReconnectPromise) {
+    return silentReconnectPromise;
+  }
+
+  isReconnectingSilently = true;
+  notifyDriveStateListeners();
+
+  const hintEmail = getGoogleDriveAuthUser()?.email;
+  silentReconnectPromise = requestGisSilentToken(hintEmail, 8000)
+    .catch(() => null)
+    .finally(() => {
+      isReconnectingSilently = false;
+      silentReconnectPromise = null;
+      notifyDriveStateListeners();
+    });
+
+  return silentReconnectPromise;
 }
 
 function createDomainAuthError(detail?: string): Error {
@@ -469,16 +715,18 @@ export function initGoogleDriveAuth(
   onAuthFailure?: (user: DriveAuthUserInfo | null) => void
 ): () => void {
   // Immediately notify with current in-memory token if available
-  if (cachedAccessToken) {
+  const existingToken = getGoogleDriveAccessToken();
+  if (existingToken) {
     const info = getGoogleDriveAuthUser() || {
       email: 'Google Drive Connected',
       displayName: 'Google Account',
     };
-    onAuthSuccess?.(info, cachedAccessToken);
+    onAuthSuccess?.(info, existingToken);
   }
 
   const unsubFirebase = onAuthStateChanged(auth, (user: User | null) => {
-    if (cachedAccessToken) {
+    const activeToken = getGoogleDriveAccessToken();
+    if (activeToken) {
       const info: DriveAuthUserInfo = user
         ? {
             email: user.email || cachedDriveUser?.email || 'Google Drive User',
@@ -492,7 +740,7 @@ export function initGoogleDriveAuth(
             displayName: 'Google Account',
           };
       cachedDriveUser = info;
-      onAuthSuccess?.(info, cachedAccessToken);
+      onAuthSuccess?.(info, activeToken);
       return;
     }
 
@@ -506,19 +754,29 @@ export function initGoogleDriveAuth(
         displayName: user.displayName || '',
       };
       cachedDriveUser = partialInfo;
+      if (partialInfo.email && !loadGoogleDriveMeta().connectedEmail) {
+        recordSignedInUserInMeta(partialInfo);
+      }
       onAuthFailure?.(partialInfo);
+      // Persisted Firebase user found after app reopen -> attempt silent Drive token refresh
+      void trySilentGoogleDriveReconnect();
     } else {
-      onAuthFailure?.(getGoogleDriveAuthUser());
+      const remembered = getGoogleDriveAuthUser();
+      onAuthFailure?.(remembered);
+      if (remembered?.email) {
+        void trySilentGoogleDriveReconnect();
+      }
     }
   });
 
   const unsubLocal = subscribeGoogleDriveState(() => {
-    if (cachedAccessToken) {
+    const activeToken = getGoogleDriveAccessToken();
+    if (activeToken) {
       const info = getGoogleDriveAuthUser() || {
         email: 'Google Drive Connected',
         displayName: 'Google Account',
       };
-      onAuthSuccess?.(info, cachedAccessToken);
+      onAuthSuccess?.(info, activeToken);
     } else if (!isSigningIn) {
       onAuthFailure?.(getGoogleDriveAuthUser());
     }
@@ -532,7 +790,10 @@ export function initGoogleDriveAuth(
 
 /**
  * Signs in with Google Drive.
- * - Uses `select_account` by default (`forceConsent = false`) so signing in on multiple devices
+ * - When an account is already linked (`!forceConsent`) and GIS is available, first tries a
+ *   silent token refresh (`prompt: ''` + `hint`) inside the user's click so they reconnect
+ *   instantly without re-picking their account or re-accepting permissions.
+ * - Otherwise uses `select_account` (with `login_hint`) so signing in on multiple devices
  *   (Phone and PC simultaneously) works seamlessly without invalidating the other device's token.
  * - Automatically falls back to Google Identity Services (`requestGisAccessTokenDirect`) if
  *   Firebase `signInWithPopup` encounters `auth/unauthorized-domain` or returns a token without Drive scope.
@@ -543,6 +804,21 @@ export async function signInWithGoogleDrive(
   userInfo: DriveAuthUserInfo;
   accessToken: string;
 }> {
+  const rememberedEmail =
+    auth.currentUser?.email || loadGoogleDriveMeta().connectedEmail || undefined;
+
+  // Fast silent resume path when user already linked their Google account before exiting
+  if (!forceConsent && rememberedEmail) {
+    try {
+      const silentResult = await requestGisSilentToken(rememberedEmail, 6500);
+      if (silentResult) {
+        return silentResult;
+      }
+    } catch {
+      // Fall through to interactive sign-in
+    }
+  }
+
   if (preferDirectGisFallback && (window as any).google?.accounts?.oauth2) {
     try {
       return await requestGisAccessTokenDirect(forceConsent);
@@ -559,7 +835,7 @@ export async function signInWithGoogleDrive(
 
   try {
     isSigningIn = true;
-    const authProvider = createDriveAuthProvider(forceConsent);
+    const authProvider = createDriveAuthProvider(forceConsent, rememberedEmail);
     const result = await signInWithPopup(auth, authProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
@@ -578,13 +854,13 @@ export async function signInWithGoogleDrive(
         credential.accessToken,
         fallbackUserInfo
       );
-      cachedAccessToken = credential.accessToken;
+      setCachedDriveToken(credential.accessToken, 3300);
       cachedDriveUser = verifiedUser;
       recordSignedInUserInMeta(verifiedUser);
       notifyDriveStateListeners();
-      return { userInfo: verifiedUser, accessToken: cachedAccessToken };
+      return { userInfo: verifiedUser, accessToken: credential.accessToken };
     } catch (scopeErr: any) {
-      cachedAccessToken = null;
+      clearCachedDriveToken();
       if (scopeErr?.code === 'INSUFFICIENT_SCOPE') {
         preferDirectGisFallback = true;
         // Automatically attempt direct GIS token request with consent so the user gets Drive scope cleanly
@@ -633,19 +909,31 @@ export async function signInWithGoogleDrive(
 }
 
 export function getGoogleDriveAccessToken(): string | null {
+  if (!cachedAccessToken) return null;
+  if (cachedTokenExpiresAt > 0 && Date.now() >= cachedTokenExpiresAt - 10_000) {
+    clearCachedDriveToken();
+    return null;
+  }
   return cachedAccessToken;
 }
 
 /**
  * Signs out of Google Drive on THIS device only.
+ * Clears the remembered account metadata on this device so auto-reconnect stops,
+ * while keeping the selected Drive folder preference intact.
  * Does NOT call oauth2.googleapis.com/revoke so other signed-in devices (PC / Phone)
  * remain signed in and continue syncing without interruption.
  */
 export async function signOutGoogleDrive(): Promise<void> {
-  cachedAccessToken = null;
+  clearCachedDriveToken();
   cachedDriveUser = null;
   currentSyncStatus = 'idle';
   lastSyncErrorMessage = null;
+  const currentMeta = loadGoogleDriveMeta();
+  const nextMeta: GoogleDriveBackupMeta = { ...currentMeta };
+  delete nextMeta.connectedEmail;
+  delete nextMeta.connectedDisplayName;
+  saveGoogleDriveMeta(nextMeta);
   await auth.signOut().catch(() => {});
   notifyDriveStateListeners();
 }
@@ -661,7 +949,7 @@ function escapeDriveQueryLiteral(value: string): string {
  */
 async function assertDriveOk(res: Response): Promise<Response> {
   if (res.status === 401) {
-    cachedAccessToken = null;
+    clearCachedDriveToken();
     notifyDriveStateListeners();
     const err = new Error('AUTH_EXPIRED');
     (err as any).code = 'AUTH_EXPIRED';
@@ -673,7 +961,7 @@ async function assertDriveOk(res: Response): Promise<Response> {
       res.status === 403 &&
       text.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT')
     ) {
-      cachedAccessToken = null;
+      clearCachedDriveToken();
       preferDirectGisFallback = true;
       notifyDriveStateListeners();
       throw createInsufficientScopeError();

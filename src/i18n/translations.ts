@@ -439,6 +439,9 @@ export interface TranslationDictionary {
   backupToDriveNowButton: string;
   loadFromDriveButton: string;
   driveConnectedBadge: string;
+  driveReconnectingBadge: string;
+  driveAccountLinkedPausedBadge: string;
+  driveResumeSyncButton: string;
   confirmDriveUploadTitle: string;
   confirmDriveUploadOverwriteDesc: string;
   confirmDriveUploadCreateDesc: string;
@@ -555,6 +558,7 @@ export interface TranslationDictionary {
   mobileNavLists: string;
   mobileNavHome: string;
   mobileNavCalendar: string;
+  mobileNavFiles: string;
   mobileNavAlerts: string;
   mobileNavSettings: string;
   searchToggleButton: string;
@@ -603,6 +607,51 @@ export interface TranslationDictionary {
   installNativeNowButton: string;
   installOpenInBrowserNote: string;
   offlineIndicatorText: string;
+  // AI Model Settings & Smart Task Import (Text / PDF / Excel)
+  aiModelSettingsTitle: string;
+  aiModelSettingsDesc: string;
+  aiModelDefaultBadge: string;
+  aiModelFlashDesc: string;
+  aiModelFlashLiteDesc: string;
+  aiModelHydrogenDesc: string;
+  aiModelSavedToast: string;
+  importTasksButton: string;
+  importTasksModalTitle: string;
+  importTasksModalSubtitle: string;
+  importSourceTextTab: string;
+  importSourceFileTab: string;
+  importTextPlaceholder: string;
+  importDropzoneTitle: string;
+  importDropzoneHint: string;
+  importAnalyzeButton: string;
+  importAnalyzingLabel: string;
+  importBackToSourceButton: string;
+  importDestinationLabel: string;
+  importModeCreateFolderAndGroups: string;
+  importModeCreateFolderAndGroupsDesc: string;
+  importModeExistingFolderNewGroups: string;
+  importModeExistingFolderNewGroupsDesc: string;
+  importModeExistingGroup: string;
+  importModeExistingGroupDesc: string;
+  importModeSubtasksOfTask: string;
+  importModeSubtasksOfTaskDesc: string;
+  importNewFolderNameLabel: string;
+  importTargetFolderLabel: string;
+  importTargetGroupLabel: string;
+  importTargetTaskLabel: string;
+  importSelectAllLabel: string;
+  importPreviewTitle: string;
+  importConfirmTasksButton: string;
+  importConfirmSubtasksButton: string;
+  importSuccessToast: string;
+  importNoTasksFoundError: string;
+  importTaskTypeOptionLabel: string;
+  importModelActiveLabel: string;
+  importOutputLangLabel: string;
+  importOutputLangAuto: string;
+  importFileTooLargeError: string;
+  importFallbackFolderName: string;
+  importFallbackGroupName: string;
 }
 
 export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
@@ -1039,6 +1088,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     backupToDriveNowButton: 'Back Up to Google Drive',
     loadFromDriveButton: 'Scan & Load from Drive',
     driveConnectedBadge: 'Google Drive Linked',
+    driveReconnectingBadge: 'Reconnecting...',
+    driveAccountLinkedPausedBadge: 'Account Linked',
+    driveResumeSyncButton: 'Resume Live Sync',
     confirmDriveUploadTitle: 'Confirm Google Drive Backup Upload',
     confirmDriveUploadOverwriteDesc: 'An existing backup file was found in this Google Drive folder. Confirm to overwrite masar_workspace_autosave.json with your current workspace.',
     confirmDriveUploadCreateDesc: 'Confirm creating and uploading masar_workspace_autosave.json inside the selected Google Drive folder.',
@@ -1149,6 +1201,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     mobileNavLists: 'Lists',
     mobileNavHome: 'Overview',
     mobileNavCalendar: 'Calendar',
+    mobileNavFiles: 'Files',
     mobileNavAlerts: 'Alerts',
     mobileNavSettings: 'Settings',
     searchToggleButton: 'Search workspace',
@@ -1197,6 +1250,50 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     installNativeNowButton: 'Install Directly Now',
     installOpenInBrowserNote: 'Tip: If viewing inside an embedded preview, open the app URL directly in Chrome (Android) or Safari (iOS) to install.',
     offlineIndicatorText: 'Offline Mode — Changes are saved locally on this device.',
+    aiModelSettingsTitle: 'AI Model for Task Import',
+    aiModelSettingsDesc: 'Choose which Gemini model extracts tasks from pasted text, PDF documents, and Excel spreadsheets.',
+    aiModelDefaultBadge: 'Default',
+    aiModelFlashDesc: 'Latest Gemini Flash model — fast and accurate for text, PDFs, and Excel sheets.',
+    aiModelFlashLiteDesc: 'Ultra-fast lightweight model for quick lists and notes.',
+    aiModelHydrogenDesc: 'Enhanced reasoning for complex schedules, multi-sheet Excel files, and detailed PDFs.',
+    aiModelSavedToast: 'AI model preference saved.',
+    importTasksButton: 'Import Tasks',
+    importTasksModalTitle: 'Import Tasks from Text, PDF or Excel',
+    importTasksModalSubtitle: 'Paste notes or upload a PDF, Excel (.xlsx/.xls), CSV, or text file, then choose exactly where and how to import the extracted items.',
+    importSourceTextTab: 'Paste Text',
+    importSourceFileTab: 'Upload PDF / Excel / Text',
+    importTextPlaceholder: 'Paste your task list, meeting notes, email, or schedule here...',
+    importDropzoneTitle: 'Click or drop a PDF, Excel (.xlsx / .xls), CSV, or Text file',
+    importDropzoneHint: 'Supports .pdf, .xlsx, .xls, .xlsm, .ods, .csv, .tsv, .txt, .md (up to 20 MB)',
+    importAnalyzeButton: 'Extract Tasks',
+    importAnalyzingLabel: 'Extracting tasks...',
+    importBackToSourceButton: 'Back to Source',
+    importDestinationLabel: 'How & Where to Import',
+    importModeCreateFolderAndGroups: 'Create New Folder & Groups',
+    importModeCreateFolderAndGroupsDesc: 'Creates a new List/Folder and organizes tasks into new Groups.',
+    importModeExistingFolderNewGroups: 'New Groups in Existing Folder',
+    importModeExistingFolderNewGroupsDesc: 'Adds new Groups inside a Folder/List you already have.',
+    importModeExistingGroup: 'Add Directly to Existing Group',
+    importModeExistingGroupDesc: 'Adds all selected tasks straight into an existing List & Group without creating new ones.',
+    importModeSubtasksOfTask: 'Add as Subtasks to a Task',
+    importModeSubtasksOfTaskDesc: 'Turns all selected items into checklist subtasks inside any existing Task.',
+    importNewFolderNameLabel: 'New Folder / List Name',
+    importTargetFolderLabel: 'Target Folder / List',
+    importTargetGroupLabel: 'Target Group',
+    importTargetTaskLabel: 'Target Task',
+    importSelectAllLabel: 'Select All',
+    importPreviewTitle: 'Extracted Items Preview',
+    importConfirmTasksButton: 'Import {count} Task(s)',
+    importConfirmSubtasksButton: 'Add {count} Subtask(s)',
+    importSuccessToast: 'Imported {count} item(s) successfully.',
+    importNoTasksFoundError: 'No actionable tasks were found in this source. Try adding more detail or selecting another file.',
+    importTaskTypeOptionLabel: 'Import as simple check tasks (Done / Not Done, no checklist progress)',
+    importModelActiveLabel: 'Model',
+    importOutputLangLabel: 'Task Language',
+    importOutputLangAuto: 'Same as document (Auto)',
+    importFileTooLargeError: 'File is larger than 20 MB. Please select a smaller file.',
+    importFallbackFolderName: 'Imported Tasks',
+    importFallbackGroupName: 'General',
   },
   ar: {
     appName: 'متتبع المهام',
@@ -1631,6 +1728,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     backupToDriveNowButton: 'نسخ احتياطي إلى Google Drive',
     loadFromDriveButton: 'فحص وتحميل من Drive',
     driveConnectedBadge: 'مربوط مع Google Drive',
+    driveReconnectingBadge: 'جارٍ إعادة الاتصال...',
+    driveAccountLinkedPausedBadge: 'الحساب مربوط',
+    driveResumeSyncButton: 'استئناف المزامنة',
     confirmDriveUploadTitle: 'تأكيد الرفع إلى Google Drive',
     confirmDriveUploadOverwriteDesc: 'يوجد ملف نسخة احتياطية بالفعل في مجلد Google Drive هذا. هل تؤكد الكتابة فوق masar_workspace_autosave.json بالبيانات الحالية؟',
     confirmDriveUploadCreateDesc: 'هل تؤكد إنشاء ورفع ملف masar_workspace_autosave.json داخل مجلد Google Drive المحدد؟',
@@ -1741,6 +1841,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     mobileNavLists: 'القوائم',
     mobileNavHome: 'الرئيسية',
     mobileNavCalendar: 'التقويم',
+    mobileNavFiles: 'الملفات',
     mobileNavAlerts: 'التنبيهات',
     mobileNavSettings: 'الإعدادات',
     searchToggleButton: 'بحث في مساحة العمل',
@@ -1789,6 +1890,50 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     installNativeNowButton: 'تثبيت مباشر الآن',
     installOpenInBrowserNote: 'ملاحظة: إذا كنت تتصفح داخل معاينة مدمجة، افتح رابط التطبيق مباشرة في Chrome (أندرويد) أو Safari (آيفون) للتثبيت.',
     offlineIndicatorText: 'وضع عدم الاتصال — يتم حفظ جميع التغييرات محلياً على جهازك.',
+    aiModelSettingsTitle: 'نموذج الذكاء الاصطناعي لاستيراد المهام',
+    aiModelSettingsDesc: 'اختر نموذج Gemini المستخدم لاستخراج المهام من النصوص وملفات PDF وجداول Excel.',
+    aiModelDefaultBadge: 'افتراضي',
+    aiModelFlashDesc: 'أحدث نموذج Gemini Flash — سريع ودقيق للنصوص وملفات PDF وExcel.',
+    aiModelFlashLiteDesc: 'نموذج خفيف وسريع جداً للقوائم والملاحظات القصيرة.',
+    aiModelHydrogenDesc: 'دقة أعلى للجداول المعقدة وملفات Excel متعددة الصفحات وملفات PDF المفصلة.',
+    aiModelSavedToast: 'تم حفظ نموذج الذكاء الاصطناعي.',
+    importTasksButton: 'استيراد مهام',
+    importTasksModalTitle: 'استيراد المهام من نص أو PDF أو Excel',
+    importTasksModalSubtitle: 'الصق نصاً أو ارفع ملف PDF أو Excel (.xlsx/.xls) أو CSV أو ملف نصي، ثم اختر مكان وطريقة الاستيراد.',
+    importSourceTextTab: 'لصق نص',
+    importSourceFileTab: 'رفع PDF / Excel / نص',
+    importTextPlaceholder: 'الصق قائمة المهام أو ملاحظات الاجتماع أو الجدول هنا...',
+    importDropzoneTitle: 'اضغط أو اسحب ملف PDF أو Excel (.xlsx / .xls) أو CSV أو ملف نصي',
+    importDropzoneHint: 'يدعم .pdf, .xlsx, .xls, .xlsm, .ods, .csv, .tsv, .txt, .md (حتى 20 ميجابايت)',
+    importAnalyzeButton: 'استخراج المهام',
+    importAnalyzingLabel: 'جارٍ استخراج المهام...',
+    importBackToSourceButton: 'رجوع للمصدر',
+    importDestinationLabel: 'طريقة ومكان الاستيراد',
+    importModeCreateFolderAndGroups: 'إنشاء مجلد ومجموعات جديدة',
+    importModeCreateFolderAndGroupsDesc: 'ينشئ قائمة/مجلداً جديداً وينظم المهام داخل مجموعات جديدة.',
+    importModeExistingFolderNewGroups: 'مجموعات جديدة في مجلد حالي',
+    importModeExistingFolderNewGroupsDesc: 'يضيف مجموعات جديدة داخل مجلد/قائمة موجودة مسبقاً.',
+    importModeExistingGroup: 'إضافة مباشرة إلى مجموعة حالية',
+    importModeExistingGroupDesc: 'يضيف المهام المحددة مباشرة إلى قائمة ومجموعة موجودة بدون إنشاء مجلدات جديدة.',
+    importModeSubtasksOfTask: 'إضافة كمهام فرعية داخل مهمة',
+    importModeSubtasksOfTaskDesc: 'يحوّل العناصر المحددة إلى بنود فرعية داخل أي مهمة موجودة.',
+    importNewFolderNameLabel: 'اسم المجلد / القائمة الجديدة',
+    importTargetFolderLabel: 'المجلد / القائمة المستهدفة',
+    importTargetGroupLabel: 'المجموعة المستهدفة',
+    importTargetTaskLabel: 'المهمة المستهدفة',
+    importSelectAllLabel: 'تحديد الكل',
+    importPreviewTitle: 'معاينة العناصر المستخرجة',
+    importConfirmTasksButton: 'استيراد {count} مهمة',
+    importConfirmSubtasksButton: 'إضافة {count} مهمة فرعية',
+    importSuccessToast: 'تم استيراد {count} عنصر بنجاح.',
+    importNoTasksFoundError: 'لم يتم العثور على مهام قابلة للاستيراد في هذا المصدر.',
+    importTaskTypeOptionLabel: 'استيراد كمهام تحقق بسيطة (تم / لم يتم بدون نسبة إنجاز)',
+    importModelActiveLabel: 'النموذج',
+    importOutputLangLabel: 'لغة المهام',
+    importOutputLangAuto: 'نفس لغة الملف (تلقائي)',
+    importFileTooLargeError: 'حجم الملف أكبر من 20 ميجابايت. يرجى اختيار ملف أصغر.',
+    importFallbackFolderName: 'مهام مستوردة',
+    importFallbackGroupName: 'عام',
   },
   he: {
     appName: 'מעקב משימות',
@@ -2223,6 +2368,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     backupToDriveNowButton: 'גבה אל Google Drive',
     loadFromDriveButton: 'סרוק וטען מ-Drive',
     driveConnectedBadge: 'מחובר ל-Google Drive',
+    driveReconnectingBadge: 'מתחבר מחדש...',
+    driveAccountLinkedPausedBadge: 'חשבון מקושר',
+    driveResumeSyncButton: 'חדש סנכרון',
     confirmDriveUploadTitle: 'אישור העלאת גיבוי ל-Google Drive',
     confirmDriveUploadOverwriteDesc: 'נמצא קובץ גיבוי קיים בתיקיית Google Drive זו. אשר כדי לדרוס את masar_workspace_autosave.json בנתונים הנוכחיים.',
     confirmDriveUploadCreateDesc: 'אשר יצירה והעלאה של masar_workspace_autosave.json בתוך תיקיית Google Drive שנבחרה.',
@@ -2333,6 +2481,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     mobileNavLists: 'רשימות',
     mobileNavHome: 'סקירה',
     mobileNavCalendar: 'יומן',
+    mobileNavFiles: 'קבצים',
     mobileNavAlerts: 'התראות',
     mobileNavSettings: 'הגדרות',
     searchToggleButton: 'חיפוש בסביבת העבודה',
@@ -2381,6 +2530,50 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     installNativeNowButton: 'התקן ישירות עכשיו',
     installOpenInBrowserNote: 'טיפ: אם האפליקציה פתוחה בתוך תצוגה מקדימה, פתח את הקישור ישירות ב-Chrome (אנדרואיד) או ב-Safari (אייפון) כדי להתקין.',
     offlineIndicatorText: 'מצב אופליין — כל השינויים נשמרים מקומית במכשיר.',
+    aiModelSettingsTitle: 'מודל AI לייבוא משימות',
+    aiModelSettingsDesc: 'בחר באיזה מודל Gemini להשתמש לחילוץ משימות מטקסט, קבצי PDF וקבצי Excel.',
+    aiModelDefaultBadge: 'ברירת מחדל',
+    aiModelFlashDesc: 'מודל Gemini Flash העדכני — מהיר ומדויק לטקסט, PDF ו-Excel.',
+    aiModelFlashLiteDesc: 'מודל קל ומהיר במיוחד לרשימות קצרות והערות.',
+    aiModelHydrogenDesc: 'דיוק גבוה יותר למסמכים מורכבים, גיליונות Excel מרובים וקבצי PDF מפורטים.',
+    aiModelSavedToast: 'בחירת מודל ה-AI נשמרה.',
+    importTasksButton: 'ייבוא משימות',
+    importTasksModalTitle: 'ייבוא משימות מטקסט, PDF או Excel',
+    importTasksModalSubtitle: 'הדבק טקסט או העלה קובץ PDF, Excel (.xlsx/.xls), CSV או טקסט, ובחר היכן וכיצד לייבא את המשימות.',
+    importSourceTextTab: 'הדבקת טקסט',
+    importSourceFileTab: 'העלאת PDF / Excel / טקסט',
+    importTextPlaceholder: 'הדבק כאן רשימת משימות, סיכום פגישה או תוכנית עבודה...',
+    importDropzoneTitle: 'לחץ או גרור לכאן קובץ PDF, Excel (.xlsx / .xls), CSV או טקסט',
+    importDropzoneHint: 'תומך ב-.pdf, .xlsx, .xls, .xlsm, .ods, .csv, .tsv, .txt, .md (עד 20MB)',
+    importAnalyzeButton: 'חלץ משימות',
+    importAnalyzingLabel: 'מחלץ משימות...',
+    importBackToSourceButton: 'חזרה למקור',
+    importDestinationLabel: 'אופן ויעד הייבוא',
+    importModeCreateFolderAndGroups: 'צור תיקייה וקבוצות חדשות',
+    importModeCreateFolderAndGroupsDesc: 'יוצר תיקייה/רשימה חדשה ומארגן את המשימות בקבוצות חדשות.',
+    importModeExistingFolderNewGroups: 'קבוצות חדשות בתיקייה קיימת',
+    importModeExistingFolderNewGroupsDesc: 'מוסיף קבוצות חדשות בתוך תיקייה/רשימה קיימת.',
+    importModeExistingGroup: 'הוסף ישירות לקבוצה קיימת',
+    importModeExistingGroupDesc: 'מוסיף את המשימות ישירות לקבוצה ורשימה קיימת ללא יצירת תיקייה או קבוצה חדשה.',
+    importModeSubtasksOfTask: 'הוסף כתתי-משימות למשימה קיימת',
+    importModeSubtasksOfTaskDesc: 'מוסיף את הפריטים שנבחרו כמטלות משנה בתוך כל משימה קיימת.',
+    importNewFolderNameLabel: 'שם תיקייה / רשימה חדשה',
+    importTargetFolderLabel: 'תיקייה / רשימה יעד',
+    importTargetGroupLabel: 'קבוצת יעד',
+    importTargetTaskLabel: 'משימת יעד',
+    importSelectAllLabel: 'בחר הכל',
+    importPreviewTitle: 'תצוגה מקדימה של פריטים שחולצו',
+    importConfirmTasksButton: 'ייבא {count} משימות',
+    importConfirmSubtasksButton: 'הוסף {count} תתי-משימות',
+    importSuccessToast: 'יובאו {count} פריטים בהצלחה.',
+    importNoTasksFoundError: 'לא נמצאו משימות לייבוא במקור זה. נסה קובץ או טקסט מפורט יותר.',
+    importTaskTypeOptionLabel: 'ייבא כמשימות סימון פשוטות (בוצע / לא בוצע ללא אחוזי התקדמות)',
+    importModelActiveLabel: 'מודל',
+    importOutputLangLabel: 'שפת המשימות',
+    importOutputLangAuto: 'לפי שפת הקובץ (אוטומטי)',
+    importFileTooLargeError: 'גודל הקובץ עולה על 20MB. יש לבחור קובץ קטן יותר.',
+    importFallbackFolderName: 'משימות מיובאות',
+    importFallbackGroupName: 'כללי',
   },
 };
 

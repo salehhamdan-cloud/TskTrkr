@@ -2745,6 +2745,569 @@ test('moveSelectedTasks shifts single and multiple selected tasks up/down within
   assert.deepEqual(getGroupAOrder(singleMove), ['a1', 'a3', 'a2', 'a4']);
 });
 
+test('Calendar PDF and Excel (CSV) builders group chronologically, label projected renewals, escape CSV, and handle empty periods', async () => {
+  const { buildCalendarPdfReportLines, buildCalendarCsvReport } = await import(
+    './pdfExport.ts'
+  );
+  const { TRANSLATIONS } = await import('../i18n/translations.ts');
+  const t = TRANSLATIONS.en;
+
+  const folders = [
+    { id: 'fld-ops', name: 'Operations, East', createdAt: '2026-01-01T00:00:00Z' },
+  ];
+  const projects = [
+    {
+      id: 'prj-maint',
+      folderId: 'fld-ops',
+      name: 'HVAC "Primary"',
+      description: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    },
+  ];
+
+  const scheduledTask = makeMockTask({
+    id: 'tsk-cal-1',
+    projectId: 'prj-maint',
+    title: 'Inspect Chillers, Floor 2',
+    dueDate: '2026-11-10',
+    dueTime: '09:30',
+    priority: 'high',
+    status: 'in_progress',
+    recurrence: { frequency: 'monthly', interval: 1 },
+    tags: [{ id: 'tg-1', label: 'Safety', color: 'rose' }],
+  });
+
+  const simpleDoneTask = makeMockTask({
+    id: 'tsk-cal-2',
+    projectId: 'prj-maint',
+    title: 'Submit Permit',
+    dueDate: '2026-11-05',
+    dueTime: '14:00',
+    priority: 'medium',
+    status: 'completed',
+    simpleCompletion: true,
+    todos: [],
+  });
+
+  const entries = [
+    { task: scheduledTask, dateStr: '2026-12-10', isProjected: true },
+    { task: scheduledTask, dateStr: '2026-11-10', isProjected: false },
+    { task: simpleDoneTask, dateStr: '2026-11-05', isProjected: false },
+  ];
+
+  const meta = {
+    periodLabel: '2026',
+    rangeStart: '2026-01-01',
+    rangeEnd: '2026-12-31',
+    scopeLabel: 'All Tasks',
+    viewMode: 'year' as const,
+  };
+
+  // PDF lines: sorted chronologically (Nov 5 -> Nov 10 -> Dec 10), projected badge present, simpleCompletion uses Done
+  const pdfLines = buildCalendarPdfReportLines(
+    entries,
+    meta,
+    projects,
+    folders,
+    'en',
+    t
+  );
+  const allText = pdfLines.map((l) => l.text).join('\n');
+  assert.equal(allText.includes('2026 (2026-01-01 – 2026-12-31)'), true);
+  assert.equal(allText.includes('Submit Permit (Done)'), true);
+  assert.equal(
+    allText.includes(`[${t.calendarProjectedBadge}] Inspect Chillers, Floor 2`),
+    true
+  );
+  assert.equal(allText.includes('Operations, East / HVAC "Primary"'), true);
+  assert.equal(
+    allText.indexOf('2026-11-05') < allText.indexOf('2026-11-10') &&
+      allText.indexOf('2026-11-10') < allText.indexOf('2026-12-10'),
+    true
+  );
+
+  // CSV report: headers + 3 sorted rows, proper RFC-4180 quoting for commas and quotes
+  const csv = buildCalendarCsvReport(entries, projects, folders, 'en', t);
+  const csvLines = csv.split('\r\n');
+  assert.equal(csvLines.length, 4);
+  assert.equal(
+    csvLines[0],
+    'Date,Time,Entry Type,Folder / List,Project Group,Task Title,Status,Priority,Progress,Recurrence,Tags'
+  );
+  assert.equal(csvLines[1].startsWith('2026-11-05,14:00,'), true);
+  assert.equal(csvLines[1].includes('"Operations, East"'), true);
+  assert.equal(csvLines[1].includes('"HVAC ""Primary"""'), true);
+  assert.equal(csvLines[2].startsWith('2026-11-10,09:30,'), true);
+  assert.equal(csvLines[2].includes('"Inspect Chillers, Floor 2"'), true);
+  assert.equal(csvLines[2].includes('Safety'), true);
+  assert.equal(csvLines[3].startsWith('2026-12-10,09:30,'), true);
+  assert.equal(csvLines[3].includes(t.calendarProjectedBadge), true);
+
+  // Empty period handling
+  const emptyPdfLines = buildCalendarPdfReportLines(
+    [],
+    meta,
+    projects,
+    folders,
+    'en',
+    t
+  );
+  assert.equal(
+    emptyPdfLines.some((l) => l.text === t.calendarNoTasksOnDay),
+    true
+  );
+  const emptyCsvLines = buildCalendarCsvReport([], projects, folders, 'en', t).split(
+    '\r\n'
+  );
+  assert.equal(emptyCsvLines.length, 1);
+});
+
+test('Google Drive token freshness check and linked-account persistence behave accurately across restarts and explicit sign-out', async () => {
+  // Stub minimal browser localStorage so googleDriveBackup meta persistence can be verified in Node
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as any).window;
+  (globalThis as any).window = {
+    localStorage: {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  };
+
+  try {
+    const {
+      isDriveTokenFresh,
+      saveGoogleDriveMeta,
+      loadGoogleDriveMeta,
+      isGoogleDriveAccountLinked,
+      signOutGoogleDrive,
+    } = await import('./googleDriveBackup.ts');
+
+    // Token freshness logic (strictly in-memory TTL checks)
+    const now = 1_700_000_000_000;
+    assert.equal(isDriveTokenFresh(null, now + 3600_000, now), false);
+    assert.equal(isDriveTokenFresh('tok-valid', now + 120_000, now, 60_000), true);
+    assert.equal(isDriveTokenFresh('tok-expiring', now + 30_000, now, 60_000), false);
+    assert.equal(isDriveTokenFresh('tok-expired', now - 1_000, now, 60_000), false);
+
+    // Initially no account linked
+    assert.equal(isGoogleDriveAccountLinked(), false);
+
+    // Saving connected account metadata keeps the account linked across app restarts
+    saveGoogleDriveMeta({
+      isConfigured: true,
+      folderId: 'fld-drive-1',
+      folderName: 'TaskTracker_Backup',
+      lastBackupAt: '2026-12-20T10:00:00Z',
+      lastBackupFileId: 'file-123',
+      lastBackupBytes: 4096,
+      autoSyncOnChange: true,
+      connectedEmail: 'user@example.com',
+      connectedDisplayName: 'Test User',
+    });
+    assert.equal(isGoogleDriveAccountLinked(), true);
+    assert.equal(loadGoogleDriveMeta().connectedEmail, 'user@example.com');
+
+    // Explicit sign-out clears linked account email while preserving Drive folder preference
+    await signOutGoogleDrive();
+    assert.equal(isGoogleDriveAccountLinked(), false);
+    const metaAfterSignOut = loadGoogleDriveMeta();
+    assert.equal(metaAfterSignOut.connectedEmail, undefined);
+    assert.equal(metaAfterSignOut.folderId, 'fld-drive-1');
+    assert.equal(metaAfterSignOut.folderName, 'TaskTracker_Backup');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = prevWindow;
+    }
+  }
+});
+
+test('AI model preference defaults to latest Gemini Flash (gemini-helium) and persists valid selections', async () => {
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as any).window;
+  const prevLocalStorage = (globalThis as any).localStorage;
+  const mockLocalStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+  (globalThis as any).window = { localStorage: mockLocalStorage };
+  (globalThis as any).localStorage = mockLocalStorage;
+
+  try {
+    const {
+      AI_MODEL_STORAGE_KEY,
+      DEFAULT_AI_MODEL,
+      AI_MODEL_OPTIONS,
+      loadAiModel,
+      saveAiModel,
+    } = await import('./offlineStorage.ts');
+
+    assert.equal(DEFAULT_AI_MODEL, 'gemini-helium');
+    assert.equal(AI_MODEL_OPTIONS.length >= 3, true);
+    assert.equal(loadAiModel(), 'gemini-helium');
+
+    saveAiModel('gemini-3.5-flash-lite');
+    assert.equal(loadAiModel(), 'gemini-3.5-flash-lite');
+
+    saveAiModel('gemini-4-hydrogen');
+    assert.equal(loadAiModel(), 'gemini-4-hydrogen');
+
+    // Invalid stored value safely falls back to default Gemini Flash
+    store.set(AI_MODEL_STORAGE_KEY, 'non-existent-model');
+    assert.equal(loadAiModel(), 'gemini-helium');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = prevWindow;
+    }
+    if (prevLocalStorage === undefined) {
+      delete (globalThis as any).localStorage;
+    } else {
+      (globalThis as any).localStorage = prevLocalStorage;
+    }
+  }
+});
+
+test('Smart task import detects file types, normalizes extracted plans, and applies all 4 destination modes cleanly', async () => {
+  const {
+    detectImportFileSourceType,
+    normalizeExtractedImportPlan,
+    applyExtractedTasksToWorkspace,
+  } = await import('./taskImport.ts');
+
+  // 1. Source type detection
+  assert.equal(detectImportFileSourceType('schedule.pdf'), 'pdf');
+  assert.equal(detectImportFileSourceType('report.PDF'), 'pdf');
+  assert.equal(detectImportFileSourceType('tasks.xlsx'), 'excel');
+  assert.equal(detectImportFileSourceType('legacy.xls'), 'excel');
+  assert.equal(detectImportFileSourceType('export.csv'), 'excel');
+  assert.equal(detectImportFileSourceType('notes.txt'), 'text');
+  assert.equal(detectImportFileSourceType('outline.md'), 'text');
+
+  // 2. Plan normalization drops empty titles and sanitizes dates/priorities/statuses
+  const plan = normalizeExtractedImportPlan(
+    {
+      suggestedFolderName: '  Q4 Launch  ',
+      groups: [
+        {
+          groupName: '  Backend  ',
+          tasks: [
+            {
+              title: '  Build import endpoint  ',
+              description: 'Support PDF & Excel',
+              priority: 'critical',
+              status: 'in_progress',
+              dueDate: '2026-12-25',
+              todos: [
+                { title: 'Add schema validation', completed: true, subTodos: [] },
+                { title: '   ', completed: false, subTodos: [] },
+                { title: 'Write tests', completed: false, subTodos: [] },
+              ],
+            },
+            {
+              title: '   ',
+              priority: 'high',
+            },
+          ],
+        },
+        {
+          groupName: 'Frontend',
+          tasks: [
+            {
+              title: 'Create import modal',
+              priority: 'invalid-prio',
+              status: 'weird-status',
+              dueDate: 'not-a-date',
+              todos: [{ title: 'Add 4 destination modes', completed: false, subTodos: [] }],
+            },
+          ],
+        },
+      ],
+    },
+    'Imported Tasks',
+    'General'
+  );
+
+  assert.equal(plan.suggestedFolderName, 'Q4 Launch');
+  assert.equal(plan.groups.length, 2);
+  assert.equal(plan.groups[0].groupName, 'Backend');
+  assert.equal(plan.groups[0].tasks.length, 1);
+  assert.equal(plan.groups[0].tasks[0].title, 'Build import endpoint');
+  assert.equal(plan.groups[0].tasks[0].priority, 'critical');
+  assert.equal(plan.groups[0].tasks[0].status, 'in_progress');
+  assert.equal(plan.groups[0].tasks[0].dueDate, '2026-12-25');
+  assert.equal(plan.groups[0].tasks[0].todos.length, 2);
+  assert.equal(plan.groups[1].tasks[0].priority, 'medium');
+  assert.equal(plan.groups[1].tasks[0].status, 'todo');
+  assert.equal(plan.groups[1].tasks[0].dueDate, '');
+
+  const allTaskIds = new Set(plan.groups.flatMap((g) => g.tasks.map((t) => t.tempId)));
+
+  const baseState: WorkspaceState = {
+    folders: [
+      { id: 'fld-existing', name: 'Existing Folder', createdAt: '2026-11-01T00:00:00Z' },
+    ],
+    projects: [
+      {
+        id: 'prj-existing',
+        folderId: 'fld-existing',
+        name: 'Existing Group',
+        description: '',
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+    ],
+    tasks: [
+      makeMockTask({
+        id: 'tsk-existing',
+        folderId: 'fld-existing',
+        projectId: 'prj-existing',
+        project: 'Existing Group',
+        title: 'Existing Target Task',
+        simpleCompletion: true,
+        todos: [],
+      }),
+    ],
+  };
+
+  // Mode 1: Create new folder & new groups
+  const mode1 = applyExtractedTasksToWorkspace(
+    baseState,
+    plan,
+    {
+      mode: 'create_folder_and_groups',
+      selectedTaskIds: allTaskIds,
+      newFolderName: 'Imported Roadmap',
+      groupNameOverrides: { [plan.groups[0].tempId]: 'Server API' },
+    },
+    '2026-12-20T12:00:00Z'
+  );
+  assert.equal(mode1.importedCount, 2);
+  assert.equal(mode1.createdFolderId !== undefined, true);
+  assert.equal(mode1.createdProjectIds.length, 2);
+  assert.equal(mode1.state.folders.length, 2);
+  assert.equal(mode1.state.folders[1].name, 'Imported Roadmap');
+  assert.equal(mode1.state.projects.length, 3);
+  assert.equal(mode1.state.projects[1].name, 'Server API');
+  assert.equal(mode1.state.tasks.length, 3);
+  assert.equal(mode1.targetNode?.type, 'folder');
+
+  // Mode 2: Create new groups inside an existing folder (with selective task filter)
+  const mode2 = applyExtractedTasksToWorkspace(
+    baseState,
+    plan,
+    {
+      mode: 'existing_folder_new_groups',
+      selectedTaskIds: new Set([plan.groups[1].tasks[0].tempId]),
+      targetFolderId: 'fld-existing',
+    },
+    '2026-12-20T12:05:00Z'
+  );
+  assert.equal(mode2.importedCount, 1);
+  assert.equal(mode2.state.folders.length, 1);
+  assert.equal(mode2.state.projects.length, 2);
+  assert.equal(mode2.state.projects[1].folderId, 'fld-existing');
+  assert.equal(mode2.state.projects[1].name, 'Frontend');
+  assert.equal(mode2.state.tasks.length, 2);
+  assert.equal(mode2.targetNode?.type, 'project');
+
+  // Mode 3: Add directly to an existing group (zero new folders or groups)
+  const mode3 = applyExtractedTasksToWorkspace(
+    baseState,
+    plan,
+    {
+      mode: 'existing_group',
+      selectedTaskIds: allTaskIds,
+      targetProjectId: 'prj-existing',
+      simpleCompletion: true,
+    },
+    '2026-12-20T12:10:00Z'
+  );
+  assert.equal(mode3.importedCount, 2);
+  assert.equal(mode3.state.folders.length, 1);
+  assert.equal(mode3.state.projects.length, 1);
+  assert.equal(mode3.state.tasks.length, 3);
+  assert.equal(
+    mode3.state.tasks
+      .slice(1)
+      .every((t) => t.projectId === 'prj-existing' && t.simpleCompletion === true),
+    true
+  );
+  assert.deepEqual(mode3.targetNode, { type: 'project', id: 'prj-existing' });
+
+  // Mode 4: Add as subtasks/checklist items into an existing task
+  const mode4 = applyExtractedTasksToWorkspace(
+    baseState,
+    plan,
+    {
+      mode: 'existing_task_subtasks',
+      selectedTaskIds: allTaskIds,
+      targetTaskId: 'tsk-existing',
+    },
+    '2026-12-20T12:15:00Z'
+  );
+  assert.equal(mode4.importedCount, 2);
+  assert.equal(mode4.state.folders.length, 1);
+  assert.equal(mode4.state.projects.length, 1);
+  assert.equal(mode4.state.tasks.length, 1);
+  const updatedTask = mode4.state.tasks[0];
+  assert.equal(updatedTask.simpleCompletion, false);
+  assert.equal(updatedTask.todos.length, 2);
+  assert.equal(
+    updatedTask.todos[0].title,
+    'Build import endpoint — Support PDF & Excel'
+  );
+  assert.equal(updatedTask.todos[0].subTodos?.length, 2);
+  assert.equal(updatedTask.todos[0].subTodos?.[0].todoId, updatedTask.todos[0].id);
+  assert.equal(updatedTask.todos[1].title, 'Create import modal');
+  assert.equal(updatedTask.todos[1].subTodos?.length, 1);
+  assert.deepEqual(mode4.targetNode, { type: 'task', id: 'tsk-existing' });
+});
+
+test('Multilingual AI task import normalizes Hebrew, Arabic, and English priorities, statuses, and regional/Arabic-Indic dates cleanly', async () => {
+  const { normalizeExtractedImportPlan, detectImportFileSourceType } = await import(
+    './taskImport.ts'
+  );
+
+  assert.equal(detectImportFileSourceType('budget.xlsm'), 'excel');
+  assert.equal(detectImportFileSourceType('data.xlsb'), 'excel');
+  assert.equal(detectImportFileSourceType('plan.ods'), 'excel');
+  assert.equal(detectImportFileSourceType('list.tsv'), 'excel');
+
+  const plan = normalizeExtractedImportPlan(
+    {
+      suggestedFolderName: 'פרויקט שיפוץ / مشروع صيانة',
+      groups: [
+        {
+          groupName: 'חשמל',
+          tasks: [
+            {
+              title: 'בדיקת לוח חשמל ראשי',
+              priority: 'דחוף',
+              status: 'בוצע',
+              dueDate: '25/12/2026',
+              dueTime: '9:30',
+              todos: [],
+            },
+            {
+              title: 'החלפת תאורה בחצר',
+              priority: 'גבוהה',
+              status: 'בביצוע',
+              dueDate: '28.12.2026',
+              todos: [],
+            },
+          ],
+        },
+        {
+          groupName: 'الصيانة العامة',
+          tasks: [
+            {
+              title: 'فحص نظام التكييف',
+              priority: 'عالية',
+              status: 'قيد التنفيذ',
+              dueDate: '٢٠٢٦-١٢-٣٠',
+              dueTime: '١٤:١٥',
+              todos: [{ title: 'تنظيف الفلاتر', completed: false, subTodos: [] }],
+            },
+            {
+              title: 'طلاء الجدران الخارجية',
+              priority: 'منخفضة',
+              status: 'مكتمل',
+              dueDate: '31-12-2026',
+              todos: [],
+            },
+          ],
+        },
+      ],
+    },
+    'משימות מיובאות',
+    'כללי'
+  );
+
+  assert.equal(plan.groups.length, 2);
+  assert.equal(plan.groups[0].tasks[0].priority, 'critical');
+  assert.equal(plan.groups[0].tasks[0].status, 'completed');
+  assert.equal(plan.groups[0].tasks[0].dueDate, '2026-12-25');
+  assert.equal(plan.groups[0].tasks[0].dueTime, '09:30');
+  assert.equal(plan.groups[0].tasks[1].priority, 'high');
+  assert.equal(plan.groups[0].tasks[1].status, 'in_progress');
+  assert.equal(plan.groups[0].tasks[1].dueDate, '2026-12-28');
+
+  assert.equal(plan.groups[1].tasks[0].priority, 'high');
+  assert.equal(plan.groups[1].tasks[0].status, 'in_progress');
+  assert.equal(plan.groups[1].tasks[0].dueDate, '2026-12-30');
+  assert.equal(plan.groups[1].tasks[0].dueTime, '14:15');
+  assert.equal(plan.groups[1].tasks[1].priority, 'low');
+  assert.equal(plan.groups[1].tasks[1].status, 'completed');
+  assert.equal(plan.groups[1].tasks[1].dueDate, '2026-12-31');
+});
+
+test('spreadsheetParser extracts multi-sheet Hebrew/Arabic Excel workbooks with vertical merged cells and decodes UTF-8/UTF-16/Windows-1255 CSVs', async () => {
+  const XLSX = await import('xlsx');
+  const { extractSpreadsheetText, decodeDelimitedBuffer } = await import(
+    './spreadsheetParser.ts'
+  );
+
+  // 1. Build real multi-sheet .xlsx workbook with Hebrew + Arabic sheets & vertical merge
+  const wb = XLSX.utils.book_new();
+  const wsHe = XLSX.utils.aoa_to_sheet([
+    ['קטגוריה', 'משימה', 'תאריך יעד', 'סטטוס'],
+    ['חשמל', 'בדיקת הארקה', '2026-12-22', 'לביצוע'],
+    ['', 'התקנת מפסק פחת', '2026-12-24', 'בוצע'],
+  ]);
+  // Merge A2:A3 vertically ("חשמל" applies to both rows)
+  wsHe['!merges'] = [{ s: { r: 1, c: 0 }, e: { r: 2, c: 0 } }];
+  XLSX.utils.book_append_sheet(wb, wsHe, 'משימות חשמל');
+
+  const wsAr = XLSX.utils.aoa_to_sheet([
+    ['المجموعة', 'المهمة', 'الأولوية'],
+    ['المطبخ', 'تركيب الإضاءة', 'عالية'],
+  ]);
+  XLSX.utils.book_append_sheet(wb, wsAr, 'خطة العمل');
+
+  const xlsxBuf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  const extractedXlsx = extractSpreadsheetText(
+    xlsxBuf.toString('base64'),
+    'schedule.xlsx'
+  );
+
+  assert.equal(extractedXlsx.sheetCount, 2);
+  assert.equal(extractedXlsx.rowCount, 5);
+  assert.equal(extractedXlsx.content.includes('=== Sheet: משימות חשמל'), true);
+  assert.equal(extractedXlsx.content.includes('=== Sheet: خطة العمل'), true);
+  // Merged category "חשמל" should be filled down onto Row 3 as well!
+  assert.equal(
+    extractedXlsx.content.includes('Row 3: | חשמל | התקנת מפסק פחת |'),
+    true
+  );
+  assert.equal(extractedXlsx.content.includes('تركيب الإضاءة'), true);
+
+  // 2. UTF-16LE CSV (common Excel Unicode export)
+  const utf16Text = 'משימה,עדיפות\nבדיקת דוד,גבוהה';
+  const utf16Buf = Buffer.concat([
+    Buffer.from([0xff, 0xfe]),
+    Buffer.from(utf16Text, 'utf16le'),
+  ]);
+  assert.equal(decodeDelimitedBuffer(utf16Buf), utf16Text);
+
+  // 3. Windows-1255 Hebrew legacy CSV bytes ("שלום" = 0xF9, 0xEC, 0xE5, 0xED)
+  const win1255Buf = Buffer.from([0xf9, 0xec, 0xe5, 0xed, 0x2c, 0x31]);
+  assert.equal(decodeDelimitedBuffer(win1255Buf), 'שלום,1');
+});
+
+
+
 
 
 

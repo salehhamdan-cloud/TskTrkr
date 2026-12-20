@@ -28,6 +28,7 @@ import {
   Clock,
   GitMerge,
   Minimize2,
+  Sparkles,
 } from 'lucide-react';
 import { LanguageCode, PdfBrandingProfile, WorkspaceState } from '../types/task';
 import { TranslationDictionary } from '../i18n/translations';
@@ -44,9 +45,13 @@ import {
   stripMediaForLiteBackup,
 } from '../utils/backupTools';
 import {
+  AI_MODEL_OPTIONS,
+  AiModelId,
+  loadAiModel,
   loadAppPassword,
   loadPdfBranding,
   OfflineSyncMeta,
+  saveAiModel,
   saveAppPassword,
   savePdfBranding,
   verifyAppPassword,
@@ -141,6 +146,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     loadPdfBranding()
   );
   const [pdfBrandingFeedback, setPdfBrandingFeedback] = useState<string | null>(null);
+
+  // AI Model Preference state (defaults to latest Gemini Flash model)
+  const [selectedAiModel, setSelectedAiModel] = useState<AiModelId>(() =>
+    loadAiModel()
+  );
+  const [aiModelSavedMsg, setAiModelSavedMsg] = useState<string | null>(null);
+
+  const handleSelectAiModel = (modelId: AiModelId) => {
+    const saved = saveAiModel(modelId);
+    setSelectedAiModel(saved);
+    setAiModelSavedMsg(t.aiModelSavedToast);
+    window.setTimeout(() => setAiModelSavedMsg(null), 2200);
+  };
 
   const handlePdfLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -918,6 +936,84 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
             )}
           </button>
+        </div>
+      </section>
+
+      {/* Section 2A: AI Model Selection for Task Import */}
+      <section
+        data-testid="ai-model-settings-section"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-6 shadow-xs space-y-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-950/60 border border-violet-200 dark:border-violet-800/60 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+              <Sparkles className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {t.aiModelSettingsTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                {t.aiModelSettingsDesc}
+              </p>
+            </div>
+          </div>
+          {aiModelSavedMsg && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              {aiModelSavedMsg}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {AI_MODEL_OPTIONS.map((opt) => {
+            const active = selectedAiModel === opt.id;
+            const desc =
+              opt.id === 'gemini-helium'
+                ? t.aiModelFlashDesc
+                : opt.id === 'gemini-3.5-flash-lite'
+                ? t.aiModelFlashLiteDesc
+                : t.aiModelHydrogenDesc;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`ai-model-option-${opt.id}`}
+                onClick={() => handleSelectAiModel(opt.id)}
+                className={`flex flex-col items-start justify-between gap-2 p-3.5 rounded-lg border text-start transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-600 dark:border-blue-500'
+                    : 'bg-slate-50/60 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="w-full flex items-center justify-between gap-2">
+                  <span
+                    className={`text-sm font-bold ${
+                      active
+                        ? 'text-blue-700 dark:text-blue-300'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {opt.isDefault && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800/70">
+                        {t.aiModelDefaultBadge}
+                      </span>
+                    )}
+                    {active && (
+                      <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    )}
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {desc}
+                </p>
+              </button>
+            );
+          })}
         </div>
       </section>
 
