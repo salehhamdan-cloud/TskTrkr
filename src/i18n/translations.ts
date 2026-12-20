@@ -525,6 +525,9 @@ export interface TranslationDictionary {
   batchApplyPriorityLabel: string;
   batchApplyDueDateLabel: string;
   batchMoveToGroupLabel: string;
+  batchMoveFolderPlaceholder: string;
+  batchMoveGroupPlaceholder: string;
+  batchMoveConfirmButton: string;
   batchDeleteSelectedButton: string;
   batchUpdatedToast: string;
   // 6. PDF Branding & Task Edit Toggle
@@ -1117,6 +1120,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     batchApplyPriorityLabel: 'Set Priority...',
     batchApplyDueDateLabel: 'Set Due Date',
     batchMoveToGroupLabel: 'Move to Group...',
+    batchMoveFolderPlaceholder: 'Target Folder / List...',
+    batchMoveGroupPlaceholder: 'Target Group...',
+    batchMoveConfirmButton: 'Move',
     batchDeleteSelectedButton: 'Move Selected to Trash',
     batchUpdatedToast: 'Batch update applied to selected tasks',
     pdfBrandingSectionTitle: 'PDF Export Branding & Editor Details',
@@ -1706,6 +1712,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     batchApplyPriorityLabel: 'تغيير الأولوية...',
     batchApplyDueDateLabel: 'تعيين التاريخ',
     batchMoveToGroupLabel: 'نقل إلى مجموعة...',
+    batchMoveFolderPlaceholder: 'المجلد / القائمة المستهدفة...',
+    batchMoveGroupPlaceholder: 'المجموعة المستهدفة...',
+    batchMoveConfirmButton: 'نقل',
     batchDeleteSelectedButton: 'نقل المحدد لسلة المحذوفات',
     batchUpdatedToast: 'تم تطبيق التعديل الجماعي على المهام المحددة',
     pdfBrandingSectionTitle: 'هوية ملف PDF وبيانات المحرر',
@@ -2295,6 +2304,9 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
     batchApplyPriorityLabel: 'קבע עדיפות...',
     batchApplyDueDateLabel: 'קבע תאריך יעד',
     batchMoveToGroupLabel: 'העבר לקבוצה...',
+    batchMoveFolderPlaceholder: 'תיקייה / רשימה יעד...',
+    batchMoveGroupPlaceholder: 'קבוצת יעד...',
+    batchMoveConfirmButton: 'העבר',
     batchDeleteSelectedButton: 'העבר נבחרים לסל המיחזור',
     batchUpdatedToast: 'העדכון המרובה הוחל על המשימות שנבחרו',
     pdfBrandingSectionTitle: 'פרטי עורך ומיתוג לייצוא PDF',

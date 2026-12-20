@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRightLeft,
+  ArrowUp,
   ArrowUpDown,
   Calendar,
   Check,
@@ -13,6 +15,7 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  GripVertical,
   Image as ImageIcon,
   Layers,
   ListChecks,
@@ -88,6 +91,12 @@ interface ProjectDetailViewProps {
   onTogglePinProject?: (projectId: string) => void;
   onTogglePinTask?: (taskId: string) => void;
   onToggleTaskDone?: (taskId: string) => void;
+  onReorderTasks?: (sourceTaskId: string, targetTaskId: string) => void;
+  onMoveSelectedTasks?: (
+    orderedScopeIds: string[],
+    selectedTaskIds: string[],
+    direction: 'up' | 'down'
+  ) => void;
   onBatchUpdateTasks?: (
     taskIds: string[],
     patch: {
@@ -136,6 +145,8 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
   onTogglePinProject,
   onTogglePinTask,
   onToggleTaskDone,
+  onReorderTasks,
+  onMoveSelectedTasks,
   onBatchUpdateTasks,
   onBatchDeleteTasks,
   onUpdateTaskMeta,
@@ -189,17 +200,52 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
     | 'updatesDesc'
   >('default');
 
-  // Batch Multi-Select, Collapsible Filters & Collapsed Completed Group State
+  // Batch Multi-Select, Collapsible Filters, Drag Reorder & Collapsed Completed Group State
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
   const [isCompletedGroupExpanded, setIsCompletedGroupExpanded] = useState(false);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [batchFeedback, setBatchFeedback] = useState<string | null>(null);
+  const [batchTargetFolderId, setBatchTargetFolderId] = useState<string>('');
+  const [batchTargetProjectId, setBatchTargetProjectId] = useState<string>('');
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+
+  const effectiveSelectedTaskIds = useMemo(
+    () => selectedTaskIds.filter((id) => tasks.some((tsk) => tsk.id === id)),
+    [selectedTaskIds, tasks]
+  );
 
   const toggleSelectTask = (taskId: string) => {
     setSelectedTaskIds((prev) =>
       prev.includes(taskId) ? prev.filter((id) => id !== taskId) : [...prev, taskId]
     );
+  };
+
+  // Destination Folders & Groups for Batch Move
+  const eligibleTargetFolders = useMemo(() => {
+    return allFolders.filter((fld) =>
+      allProjects.some((p) => p.folderId === fld.id && p.id !== project.id)
+    );
+  }, [allFolders, allProjects, project.id]);
+
+  const targetProjectsForSelectedFolder = useMemo(() => {
+    if (!batchTargetFolderId) return [];
+    return allProjects.filter(
+      (p) => p.folderId === batchTargetFolderId && p.id !== project.id
+    );
+  }, [allProjects, batchTargetFolderId, project.id]);
+
+  const handleBatchTargetFolderChange = (folderId: string) => {
+    setBatchTargetFolderId(folderId);
+    if (!folderId) {
+      setBatchTargetProjectId('');
+      return;
+    }
+    const matchingGroups = allProjects.filter(
+      (p) => p.folderId === folderId && p.id !== project.id
+    );
+    setBatchTargetProjectId(matchingGroups[0]?.id ?? '');
   };
 
   const projectTags = useMemo(() => collectAllWorkspaceTags(tasks), [tasks]);
@@ -332,6 +378,87 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
 
     return list;
   }, [tasks, statusFilter, priorityFilter, dateFilter, tagFilter, taskSearchQuery, sortBy, todayStr]);
+
+  const isTaskDone = (task: TaskItem) =>
+    task.status === 'completed' ||
+    (!task.simpleCompletion && calculateTaskProgress(task) === 100);
+
+  const activeTasksList = useMemo(
+    () =>
+      statusFilter === 'all'
+        ? displayedTasks.filter((task) => !isTaskDone(task))
+        : displayedTasks,
+    [displayedTasks, statusFilter]
+  );
+
+  const completedTasksList = useMemo(
+    () =>
+      statusFilter === 'all'
+        ? displayedTasks.filter((task) => isTaskDone(task))
+        : [],
+    [displayedTasks, statusFilter]
+  );
+
+  // Scopes for multi-task Up/Down shifting (split by active/completed + pinned state so order shifts visibly)
+  const reorderScopes = useMemo(() => {
+    const sections =
+      statusFilter === 'all'
+        ? [activeTasksList, completedTasksList]
+        : [displayedTasks];
+    const buckets: string[][] = [];
+    for (const sec of sections) {
+      const pinnedIds = sec.filter((tsk) => Boolean(tsk.pinned)).map((tsk) => tsk.id);
+      const regularIds = sec.filter((tsk) => !tsk.pinned).map((tsk) => tsk.id);
+      if (pinnedIds.length > 0) buckets.push(pinnedIds);
+      if (regularIds.length > 0) buckets.push(regularIds);
+    }
+    return buckets;
+  }, [activeTasksList, completedTasksList, displayedTasks, statusFilter]);
+
+  const canShiftDirection = (direction: 'up' | 'down'): boolean => {
+    if (!onMoveSelectedTasks || effectiveSelectedTaskIds.length === 0) return false;
+    const selSet = new Set(effectiveSelectedTaskIds);
+    return reorderScopes.some((scope) => {
+      if (direction === 'up') {
+        let sawUnselected = false;
+        for (const id of scope) {
+          if (!selSet.has(id)) {
+            sawUnselected = true;
+          } else if (sawUnselected) {
+            return true;
+          }
+        }
+        return false;
+      } else {
+        let sawUnselected = false;
+        for (let i = scope.length - 1; i >= 0; i--) {
+          if (!selSet.has(scope[i])) {
+            sawUnselected = true;
+          } else if (sawUnselected) {
+            return true;
+          }
+        }
+        return false;
+      }
+    });
+  };
+
+  const canBatchMoveUp = canShiftDirection('up');
+  const canBatchMoveDown = canShiftDirection('down');
+
+  const handleBatchMoveDirection = (direction: 'up' | 'down') => {
+    if (!onMoveSelectedTasks || effectiveSelectedTaskIds.length === 0) return;
+    if (sortBy !== 'default') {
+      setSortBy('default');
+    }
+    const selSet = new Set(effectiveSelectedTaskIds);
+    reorderScopes.forEach((scope) => {
+      const selectedInScope = scope.filter((id) => selSet.has(id));
+      if (selectedInScope.length > 0) {
+        onMoveSelectedTasks(scope, selectedInScope, direction);
+      }
+    });
+  };
 
   // Collapsing state for task items in the project view
   const [collapsedTasks, setCollapsedTasks] = useState<Record<string, boolean>>({});
@@ -637,53 +764,156 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             className="bg-blue-50/90 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 rounded-xl p-3 space-y-2.5 shadow-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   data-testid="batch-selected-count"
-                  className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-xs font-mono font-bold"
+                  className="px-2 py-0.5 rounded-md bg-blue-600 text-white text-xs font-mono tabular-nums font-bold"
                 >
-                  {selectedTaskIds.length} {t.selectedTasksCountLabel}
+                  {effectiveSelectedTaskIds.length} {t.selectedTasksCountLabel}
                 </span>
                 <button
                   type="button"
                   data-testid="batch-select-all-btn"
-                  onClick={() =>
-                    setSelectedTaskIds(displayedTasks.map((tsk) => tsk.id))
-                  }
-                  className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline cursor-pointer"
+                  onClick={() => {
+                    const visibleSelectable =
+                      statusFilter === 'all' && !isCompletedGroupExpanded
+                        ? activeTasksList
+                        : displayedTasks;
+                    setSelectedTaskIds(visibleSelectable.map((tsk) => tsk.id));
+                  }}
+                  className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline whitespace-nowrap cursor-pointer"
                 >
                   {t.selectAllTasksButton}
                 </button>
-                {selectedTaskIds.length > 0 && (
+                {effectiveSelectedTaskIds.length > 0 && (
                   <button
                     type="button"
                     data-testid="batch-clear-selection-btn"
                     onClick={() => setSelectedTaskIds([])}
-                    className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                    className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 whitespace-nowrap cursor-pointer"
                   >
                     {t.clearSelectionButton}
                   </button>
                 )}
               </div>
 
-              {batchFeedback && (
-                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                  {batchFeedback}
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onMoveSelectedTasks && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="batch-move-up-btn"
+                      disabled={!canBatchMoveUp}
+                      onClick={() => handleBatchMoveDirection('up')}
+                      title={t.moveItemUp}
+                      aria-label={t.moveItemUp}
+                      className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/60 disabled:opacity-40 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span>{t.moveItemUp}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="batch-move-down-btn"
+                      disabled={!canBatchMoveDown}
+                      onClick={() => handleBatchMoveDirection('down')}
+                      title={t.moveItemDown}
+                      aria-label={t.moveItemDown}
+                      className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/60 disabled:opacity-40 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span>{t.moveItemDown}</span>
+                    </button>
+                  </div>
+                )}
+
+                {batchFeedback && (
+                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                    {batchFeedback}
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-blue-200/60 dark:border-blue-800/50">
+            {/* Destination Move Row: Folder / List -> Group */}
+            {onBatchUpdateTasks && eligibleTargetFolders.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-blue-200/60 dark:border-blue-800/50">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span>{t.batchMoveToGroupLabel}:</span>
+                </span>
+                <select
+                  data-testid="batch-move-folder-select"
+                  disabled={effectiveSelectedTaskIds.length === 0}
+                  value={batchTargetFolderId}
+                  onChange={(e) => handleBatchTargetFolderChange(e.target.value)}
+                  aria-label={t.batchMoveFolderPlaceholder}
+                  className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50 max-w-[200px]"
+                >
+                  <option value="">{t.batchMoveFolderPlaceholder}</option>
+                  {eligibleTargetFolders.map((fld) => (
+                    <option key={fld.id} value={fld.id}>
+                      {resolveLocalizedText(fld.name, fld.localizedName, lang)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  data-testid="batch-move-group-select"
+                  disabled={
+                    effectiveSelectedTaskIds.length === 0 ||
+                    !batchTargetFolderId ||
+                    targetProjectsForSelectedFolder.length === 0
+                  }
+                  value={batchTargetProjectId}
+                  onChange={(e) => setBatchTargetProjectId(e.target.value)}
+                  aria-label={t.batchMoveGroupPlaceholder}
+                  className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50 max-w-[200px]"
+                >
+                  <option value="">{t.batchMoveGroupPlaceholder}</option>
+                  {targetProjectsForSelectedFolder.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {resolveLocalizedText(p.name, p.localizedName, lang)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-testid="batch-move-confirm-btn"
+                  disabled={
+                    effectiveSelectedTaskIds.length === 0 || !batchTargetProjectId
+                  }
+                  onClick={() => {
+                    if (!batchTargetProjectId || effectiveSelectedTaskIds.length === 0) {
+                      return;
+                    }
+                    onBatchUpdateTasks(effectiveSelectedTaskIds, {
+                      targetProjectId: batchTargetProjectId,
+                    });
+                    setSelectedTaskIds([]);
+                    setBatchTargetFolderId('');
+                    setBatchTargetProjectId('');
+                    setBatchFeedback(t.batchUpdatedToast);
+                    setTimeout(() => setBatchFeedback(null), 2200);
+                  }}
+                  className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.batchMoveConfirmButton}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-blue-200/60 dark:border-blue-800/50">
               {onBatchUpdateTasks && (
                 <>
                   <select
                     data-testid="batch-status-select"
-                    disabled={selectedTaskIds.length === 0}
+                    disabled={effectiveSelectedTaskIds.length === 0}
                     defaultValue=""
                     onChange={(e) => {
                       const val = e.target.value as TaskStatus;
                       if (!val) return;
-                      onBatchUpdateTasks(selectedTaskIds, { status: val });
+                      onBatchUpdateTasks(effectiveSelectedTaskIds, { status: val });
                       e.target.value = '';
                       setBatchFeedback(t.batchUpdatedToast);
                       setTimeout(() => setBatchFeedback(null), 2200);
@@ -699,12 +929,12 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
 
                   <select
                     data-testid="batch-priority-select"
-                    disabled={selectedTaskIds.length === 0}
+                    disabled={effectiveSelectedTaskIds.length === 0}
                     defaultValue=""
                     onChange={(e) => {
                       const val = e.target.value as TaskPriority;
                       if (!val) return;
-                      onBatchUpdateTasks(selectedTaskIds, { priority: val });
+                      onBatchUpdateTasks(effectiveSelectedTaskIds, { priority: val });
                       e.target.value = '';
                       setBatchFeedback(t.batchUpdatedToast);
                       setTimeout(() => setBatchFeedback(null), 2200);
@@ -725,10 +955,10 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                     <input
                       type="date"
                       data-testid="batch-duedate-input"
-                      disabled={selectedTaskIds.length === 0}
+                      disabled={effectiveSelectedTaskIds.length === 0}
                       onChange={(e) => {
                         if (!e.target.value) return;
-                        onBatchUpdateTasks(selectedTaskIds, {
+                        onBatchUpdateTasks(effectiveSelectedTaskIds, {
                           dueDate: e.target.value,
                         });
                         setBatchFeedback(t.batchUpdatedToast);
@@ -737,35 +967,6 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                       className="h-8 px-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-mono text-slate-800 dark:text-slate-200 disabled:opacity-50"
                     />
                   </div>
-
-                  {allProjects.length > 1 && (
-                    <select
-                      data-testid="batch-move-select"
-                      disabled={selectedTaskIds.length === 0}
-                      defaultValue=""
-                      onChange={(e) => {
-                        const targetId = e.target.value;
-                        if (!targetId) return;
-                        onBatchUpdateTasks(selectedTaskIds, {
-                          targetProjectId: targetId,
-                        });
-                        e.target.value = '';
-                        setSelectedTaskIds([]);
-                        setBatchFeedback(t.batchUpdatedToast);
-                        setTimeout(() => setBatchFeedback(null), 2200);
-                      }}
-                      className="h-8 px-2.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 disabled:opacity-50"
-                    >
-                      <option value="">{t.batchMoveToGroupLabel}</option>
-                      {allProjects
-                        .filter((p) => p.id !== project.id)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {resolveLocalizedText(p.name, p.localizedName, lang)}
-                          </option>
-                        ))}
-                    </select>
-                  )}
                 </>
               )}
 
@@ -773,14 +974,14 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                 <button
                   type="button"
                   data-testid="batch-delete-btn"
-                  disabled={selectedTaskIds.length === 0}
+                  disabled={effectiveSelectedTaskIds.length === 0}
                   onClick={() => {
-                    onBatchDeleteTasks(selectedTaskIds);
+                    onBatchDeleteTasks(effectiveSelectedTaskIds);
                     setSelectedTaskIds([]);
                   }}
-                  className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.batchDeleteSelectedButton}</span>
                 </button>
               )}
@@ -1075,11 +1276,11 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             </button>
           </div>
         ) : (() => {
-          const isTaskDone = (task: TaskItem) =>
-            task.status === 'completed' ||
-            (!task.simpleCompletion && calculateTaskProgress(task) === 100);
-
-          const renderTaskCard = (task: TaskItem) => {
+          const renderTaskCard = (
+            task: TaskItem,
+            sectionTasks: TaskItem[],
+            taskIdx: number
+          ) => {
             const taskTitle = resolveLocalizedText(
               task.title,
               task.localizedTitle,
@@ -1094,11 +1295,90 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
             const doneTodos = task.todos.filter((td) => td.completed).length;
             const photoCount = countAllPhotosInTask(task);
             const fileCount = task.attachments.filter((a) => a.type === 'file').length;
+            const doneState = isTaskDone(task);
+            const isInProgressState =
+              !doneState &&
+              (task.status === 'in_progress' ||
+                task.status === 'review' ||
+                (!task.simpleCompletion && prog > 0));
+            const isSelectedInBatch = effectiveSelectedTaskIds.includes(task.id);
+
+            const prevSibling = taskIdx > 0 ? sectionTasks[taskIdx - 1] : null;
+            const nextSibling =
+              taskIdx < sectionTasks.length - 1 ? sectionTasks[taskIdx + 1] : null;
+            const canMoveUp = Boolean(
+              onReorderTasks &&
+                sortBy === 'default' &&
+                prevSibling &&
+                Boolean(prevSibling.pinned) === Boolean(task.pinned)
+            );
+            const canMoveDown = Boolean(
+              onReorderTasks &&
+                sortBy === 'default' &&
+                nextSibling &&
+                Boolean(nextSibling.pinned) === Boolean(task.pinned)
+            );
+            const canDragTask = Boolean(
+              onReorderTasks && sortBy === 'default' && editingTaskId !== task.id
+            );
 
             return (
               <div
                 key={task.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+                data-testid={`project-task-card-${task.id}`}
+                draggable={canDragTask}
+                onDragStart={(e) => {
+                  if (!canDragTask) return;
+                  setDraggedTaskId(task.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', task.id);
+                }}
+                onDragOver={(e) => {
+                  if (!canDragTask || !draggedTaskId || draggedTaskId === task.id) {
+                    return;
+                  }
+                  const draggedItem = sectionTasks.find((s) => s.id === draggedTaskId);
+                  if (
+                    !draggedItem ||
+                    Boolean(draggedItem.pinned) !== Boolean(task.pinned)
+                  ) {
+                    return;
+                  }
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
+                }}
+                onDragLeave={() => {
+                  if (dragOverTaskId === task.id) setDragOverTaskId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sourceId =
+                    draggedTaskId || e.dataTransfer.getData('text/plain');
+                  const sourceItem = sectionTasks.find((s) => s.id === sourceId);
+                  if (
+                    onReorderTasks &&
+                    sourceId &&
+                    sourceId !== task.id &&
+                    sourceItem &&
+                    Boolean(sourceItem.pinned) === Boolean(task.pinned)
+                  ) {
+                    onReorderTasks(sourceId, task.id);
+                  }
+                  setDraggedTaskId(null);
+                  setDragOverTaskId(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedTaskId(null);
+                  setDragOverTaskId(null);
+                }}
+                className={`bg-white dark:bg-slate-900 border rounded-2xl p-3.5 sm:p-5 transition-colors ${
+                  dragOverTaskId === task.id
+                    ? 'border-blue-500 ring-2 ring-blue-500/40'
+                    : isSelectedInBatch && isBatchMode
+                      ? 'border-blue-400 dark:border-blue-600 bg-blue-50/30 dark:bg-blue-950/20'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                } ${draggedTaskId === task.id ? 'opacity-60' : ''}`}
               >
                 {editingTaskId === task.id ? (
                   <div className="space-y-3">
@@ -1228,11 +1508,20 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                   <>
                     <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-4 mb-2">
                       <div className="flex items-start gap-2.5 flex-1 min-w-[200px] max-w-full">
+                        {canDragTask && (
+                          <span
+                            title={t.dragToReorder}
+                            className="mt-1.5 text-slate-300 dark:text-slate-700 hover:text-slate-500 dark:hover:text-slate-400 cursor-grab active:cursor-grabbing shrink-0"
+                            aria-hidden="true"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        )}
                         {isBatchMode && (
                           <input
                             type="checkbox"
                             data-testid={`batch-select-checkbox-${task.id}`}
-                            checked={selectedTaskIds.includes(task.id)}
+                            checked={isSelectedInBatch}
                             onChange={() => toggleSelectTask(task.id)}
                             className="mt-1.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
                           />
@@ -1241,7 +1530,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                           type="button"
                           onClick={() => toggleTaskCollapse(task.id)}
                           aria-label={collapsedTasks[task.id] ? t.expandSection : t.collapseSection}
-                          className="mt-0.5 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                          className="mt-0.5 p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
                         >
                           {collapsedTasks[task.id] ? (
                             <ChevronRight className="w-4 h-4 rtl:rotate-180" />
@@ -1249,7 +1538,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             <ChevronDown className="w-4 h-4" />
                           )}
                         </button>
-                        {task.simpleCompletion && (
+                        {task.simpleCompletion ? (
                           <button
                             type="button"
                             data-testid={`project-simple-toggle-${task.id}`}
@@ -1279,7 +1568,7 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                             className={`mt-1 p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
                               task.status === 'completed'
                                 ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
-                                : 'text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                : 'text-sky-600 dark:text-sky-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
                           >
                             {task.status === 'completed' ? (
@@ -1288,6 +1577,23 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                               <Square className="w-5 h-5" />
                             )}
                           </button>
+                        ) : (
+                          <span
+                            className={`mt-1.5 shrink-0 ${
+                              doneState
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : isInProgressState
+                                  ? 'text-amber-500 dark:text-amber-400'
+                                  : 'text-sky-600 dark:text-sky-400'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            {doneState ? (
+                              <CheckSquare className="w-4 h-4" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </span>
                         )}
                         <button
                           type="button"
@@ -1373,6 +1679,40 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                         {task.pinned && (
                           <Pin className="w-3.5 h-3.5 text-amber-500 shrink-0 me-0.5" aria-hidden="true" />
                         )}
+                        {(canMoveUp || canMoveDown) && (
+                          <div className="inline-flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              data-testid={`move-task-up-btn-${task.id}`}
+                              disabled={!canMoveUp}
+                              onClick={() =>
+                                canMoveUp &&
+                                prevSibling &&
+                                onReorderTasks?.(task.id, prevSibling.id)
+                              }
+                              title={t.moveItemUp}
+                              aria-label={t.moveItemUp}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-25 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`move-task-down-btn-${task.id}`}
+                              disabled={!canMoveDown}
+                              onClick={() =>
+                                canMoveDown &&
+                                nextSibling &&
+                                onReorderTasks?.(task.id, nextSibling.id)
+                              }
+                              title={t.moveItemDown}
+                              aria-label={t.moveItemDown}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-25 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                         <ActionMenu
                           size="sm"
                           variant="ghost"
@@ -1380,6 +1720,24 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                           triggerTestId={`task-card-more-btn-${task.id}`}
                           items={(() => {
                             const items: ActionMenuItem[] = [];
+                            if (canMoveUp && prevSibling) {
+                              items.push({
+                                id: 'move-up',
+                                label: t.moveItemUp,
+                                icon: <ArrowUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+                                testId: `menu-move-task-up-btn-${task.id}`,
+                                onClick: () => onReorderTasks?.(task.id, prevSibling.id),
+                              });
+                            }
+                            if (canMoveDown && nextSibling) {
+                              items.push({
+                                id: 'move-down',
+                                label: t.moveItemDown,
+                                icon: <ArrowDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />,
+                                testId: `menu-move-task-down-btn-${task.id}`,
+                                onClick: () => onReorderTasks?.(task.id, nextSibling.id),
+                              });
+                            }
                             if (onTogglePinTask) {
                               items.push({
                                 id: 'pin',
@@ -1546,15 +1904,20 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
           };
 
           if (statusFilter !== 'all') {
-            return displayedTasks.map(renderTaskCard);
+            return displayedTasks.map((tsk, idx) =>
+              renderTaskCard(tsk, displayedTasks, idx)
+            );
           }
 
-          const activeTasksList = displayedTasks.filter((task) => !isTaskDone(task));
-          const completedTasksList = displayedTasks.filter((task) => isTaskDone(task));
+          const selectedCompletedCount = completedTasksList.filter((tsk) =>
+            effectiveSelectedTaskIds.includes(tsk.id)
+          ).length;
 
           return (
             <>
-              {activeTasksList.map(renderTaskCard)}
+              {activeTasksList.map((tsk, idx) =>
+                renderTaskCard(tsk, activeTasksList, idx)
+              )}
               {completedTasksList.length > 0 && (
                 <div
                   data-testid="project-completed-tasks-group"
@@ -1576,6 +1939,11 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                         )}
                         <CheckSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         <span>{t.completedTasksGroupTitle}</span>
+                        {isBatchMode && selectedCompletedCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white font-mono tabular-nums text-[10px] font-bold">
+                            {selectedCompletedCount}
+                          </span>
+                        )}
                       </span>
                       <span className="font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                         {completedTasksList.length}
@@ -1605,7 +1973,9 @@ export const ProjectDetailView: React.FC<ProjectDetailViewProps> = ({
                       data-testid="project-completed-tasks-list"
                       className="space-y-3"
                     >
-                      {completedTasksList.map(renderTaskCard)}
+                      {completedTasksList.map((tsk, idx) =>
+                        renderTaskCard(tsk, completedTasksList, idx)
+                      )}
                     </div>
                   )}
                 </div>

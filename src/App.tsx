@@ -71,6 +71,7 @@ import {
   moveFolderToTrash,
   moveProjectToFolder,
   moveProjectToTrash,
+  moveSelectedTasks,
   moveSubTodoToTrash,
   moveTaskToGroup,
   moveTaskToTrash,
@@ -805,6 +806,16 @@ export default function App() {
 
   const handleReorderTasks = (sourceTaskId: string, targetTaskId: string) => {
     commitWorkspace((prev) => reorderTasks(prev, sourceTaskId, targetTaskId));
+  };
+
+  const handleMoveSelectedTasks = (
+    orderedScopeIds: string[],
+    selectedIds: string[],
+    direction: 'up' | 'down'
+  ) => {
+    commitWorkspace((prev) =>
+      moveSelectedTasks(prev, orderedScopeIds, selectedIds, direction)
+    );
   };
 
   const handleDuplicateFolder = (folderId: string, openAfter = false) => {
@@ -2339,6 +2350,8 @@ export default function App() {
                 setMoveModalTarget({ type: 'task', taskId })
               }
               onDuplicateTask={(taskId) => handleDuplicateTask(taskId, false)}
+              onReorderTasks={handleReorderTasks}
+              onMoveSelectedTasks={handleMoveSelectedTasks}
               onUpdateTaskMeta={handleUpdateTaskMeta}
               onDeleteTask={handleDeleteTask}
               onTogglePinProject={handleTogglePinProject}

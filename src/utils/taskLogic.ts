@@ -3409,6 +3409,73 @@ export function reorderTasks(
 }
 
 /**
+ * Shifts one or more selected tasks up or down by one slot within `orderedScopeIds`
+ * (e.g., active tasks or completed tasks in a specific group), preserving their
+ * relative order and mapping the updated order back into `state.tasks`.
+ */
+export function moveSelectedTasks(
+  state: WorkspaceState,
+  orderedScopeIds: string[],
+  selectedTaskIds: string[],
+  direction: 'up' | 'down'
+): WorkspaceState {
+  if (!orderedScopeIds || orderedScopeIds.length < 2 || !selectedTaskIds || selectedTaskIds.length === 0) {
+    return state;
+  }
+  const selectedSet = new Set(selectedTaskIds);
+  const nextOrder = [...orderedScopeIds];
+  let changed = false;
+
+  if (direction === 'up') {
+    for (let i = 1; i < nextOrder.length; i++) {
+      if (selectedSet.has(nextOrder[i]) && !selectedSet.has(nextOrder[i - 1])) {
+        const tmp = nextOrder[i - 1];
+        nextOrder[i - 1] = nextOrder[i];
+        nextOrder[i] = tmp;
+        changed = true;
+      }
+    }
+  } else {
+    for (let i = nextOrder.length - 2; i >= 0; i--) {
+      if (selectedSet.has(nextOrder[i]) && !selectedSet.has(nextOrder[i + 1])) {
+        const tmp = nextOrder[i + 1];
+        nextOrder[i + 1] = nextOrder[i];
+        nextOrder[i] = tmp;
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) return state;
+
+  const scopeSet = new Set(orderedScopeIds);
+  const taskById = new Map(state.tasks.map((t) => [t.id, t]));
+  const slotIndices: number[] = [];
+  for (let idx = 0; idx < state.tasks.length; idx++) {
+    if (scopeSet.has(state.tasks[idx].id)) {
+      slotIndices.push(idx);
+    }
+  }
+  if (slotIndices.length !== nextOrder.length) {
+    return state;
+  }
+
+  const nextTasks = [...state.tasks];
+  for (let i = 0; i < slotIndices.length; i++) {
+    const taskObj = taskById.get(nextOrder[i]);
+    if (taskObj) {
+      nextTasks[slotIndices[i]] = taskObj;
+    }
+  }
+
+  return {
+    ...state,
+    tasks: nextTasks,
+  };
+}
+
+
+/**
  * Duplicates a project/group and all of its tasks (with fresh unique IDs),
  * inserting the duplicated project right after the original.
  */

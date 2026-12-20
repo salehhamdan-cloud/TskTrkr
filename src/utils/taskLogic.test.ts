@@ -34,6 +34,7 @@ import {
   getTaskCalendarDatesInRange,
   isRecurringTask,
   moveAttachmentToFolderInTask,
+  moveSelectedTasks,
   removeFolder,
   removePhotoFromTodoInTask,
   removePhotoFromUpdateInTask,
@@ -2659,6 +2660,89 @@ test('collectWorkspaceFilesAndFolders includes workspace List/Group info and fil
     filterWorkspaceFiles(files, { searchQuery: 'Finance' }).map((f) => f.attachment.name),
     ['vendor-invoice.xlsx']
   );
+});
+
+test('moveSelectedTasks shifts single and multiple selected tasks up/down within scope while preserving other groups', () => {
+  const initialState: WorkspaceState = {
+    folders: [
+      { id: 'fld-1', name: 'Operations', createdAt: '2026-12-01T00:00:00Z' },
+    ],
+    projects: [
+      {
+        id: 'prj-1',
+        folderId: 'fld-1',
+        name: 'Group A',
+        description: '',
+        createdAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'prj-2',
+        folderId: 'fld-1',
+        name: 'Group B',
+        description: '',
+        createdAt: '2026-12-01T00:00:00Z',
+      },
+    ],
+    tasks: [
+      makeMockTask({ id: 'a1', projectId: 'prj-1', title: 'A1' }),
+      makeMockTask({ id: 'b1', projectId: 'prj-2', title: 'B1' }),
+      makeMockTask({ id: 'a2', projectId: 'prj-1', title: 'A2' }),
+      makeMockTask({ id: 'a3', projectId: 'prj-1', title: 'A3' }),
+      makeMockTask({ id: 'b2', projectId: 'prj-2', title: 'B2' }),
+      makeMockTask({ id: 'a4', projectId: 'prj-1', title: 'A4' }),
+    ],
+  };
+
+  const getGroupAOrder = (s: WorkspaceState) =>
+    s.tasks.filter((tsk) => tsk.projectId === 'prj-1').map((tsk) => tsk.id);
+
+  // Move two non-contiguous tasks (a2, a4) up by 1 within Group A
+  const afterUp = moveSelectedTasks(
+    initialState,
+    ['a1', 'a2', 'a3', 'a4'],
+    ['a2', 'a4'],
+    'up'
+  );
+  assert.deepEqual(getGroupAOrder(afterUp), ['a2', 'a1', 'a4', 'a3']);
+  // Tasks in Group B stay at their exact original indices (1 and 4)
+  assert.equal(afterUp.tasks[1].id, 'b1');
+  assert.equal(afterUp.tasks[4].id, 'b2');
+
+  // Move them back down by 1 within Group A
+  const afterDown = moveSelectedTasks(
+    afterUp,
+    ['a2', 'a1', 'a4', 'a3'],
+    ['a2', 'a4'],
+    'down'
+  );
+  assert.deepEqual(getGroupAOrder(afterDown), ['a1', 'a2', 'a3', 'a4']);
+
+  // Already at top edge: moving ['a1', 'a2'] up is a clean no-op
+  const topNoOp = moveSelectedTasks(
+    afterDown,
+    ['a1', 'a2', 'a3', 'a4'],
+    ['a1', 'a2'],
+    'up'
+  );
+  assert.equal(topNoOp, afterDown);
+
+  // Already at bottom edge: moving ['a3', 'a4'] down is a clean no-op
+  const bottomNoOp = moveSelectedTasks(
+    afterDown,
+    ['a1', 'a2', 'a3', 'a4'],
+    ['a3', 'a4'],
+    'down'
+  );
+  assert.equal(bottomNoOp, afterDown);
+
+  // Single selected task shift
+  const singleMove = moveSelectedTasks(
+    afterDown,
+    ['a1', 'a2', 'a3', 'a4'],
+    ['a3'],
+    'up'
+  );
+  assert.deepEqual(getGroupAOrder(singleMove), ['a1', 'a3', 'a2', 'a4']);
 });
 
 
