@@ -3396,6 +3396,194 @@ test('filterCalendarTasks filters by folder/list (including legacy tasks resolve
   );
 });
 
+test('chooseAuthoritativeWorkspace recovers full IndexedDB workspace when localStorage hits quota or lags behind', async () => {
+  const { chooseAuthoritativeWorkspace } = await import('./offlineStorage.ts');
+
+  const localWs: WorkspaceState = {
+    folders: [{ id: 'f-seed', name: 'Seed', createdAt: '2026-01-01T00:00:00Z' }],
+    projects: [],
+    tasks: [],
+  };
+  const idbWs: WorkspaceState = {
+    folders: [{ id: 'f-real', name: 'Real Projects', createdAt: '2026-12-20T00:00:00Z' }],
+    projects: [],
+    tasks: [makeMockTask({ id: 'tsk-with-files', title: 'Task With Heavy PDFs' })],
+  };
+
+  // 1. When localStorage overflowed its 5MB quota (`storedInIndexedDb: true`), always prefer IndexedDB
+  const quotaPick = chooseAuthoritativeWorkspace(
+    {
+      workspace: localWs,
+      meta: {
+        lastSyncedAt: '2026-12-21T12:00:00Z',
+        revisionCount: 10,
+        storageBytes: 6_500_000,
+        simulatedOffline: false,
+        storedInIndexedDb: true,
+      },
+    },
+    {
+      workspace: idbWs,
+      meta: {
+        lastSyncedAt: '2026-12-21T12:00:00Z',
+        revisionCount: 10,
+        storageBytes: 6_500_000,
+        simulatedOffline: false,
+        storedInIndexedDb: true,
+      },
+    }
+  );
+  assert.equal(quotaPick.source, 'indexeddb');
+  assert.equal(quotaPick.snapshot?.workspace.tasks[0].id, 'tsk-with-files');
+
+  // 2. When IndexedDB has higher revisionCount, prefer IndexedDB
+  const revPick = chooseAuthoritativeWorkspace(
+    {
+      workspace: localWs,
+      meta: {
+        lastSyncedAt: '2026-12-21T10:00:00Z',
+        revisionCount: 3,
+        storageBytes: 1024,
+        simulatedOffline: false,
+      },
+    },
+    {
+      workspace: idbWs,
+      meta: {
+        lastSyncedAt: '2026-12-21T11:00:00Z',
+        revisionCount: 5,
+        storageBytes: 500_000,
+        simulatedOffline: false,
+      },
+    }
+  );
+  assert.equal(revPick.source, 'indexeddb');
+  assert.equal(revPick.snapshot?.workspace.folders[0].id, 'f-real');
+});
+
+test('createDriveAutoSyncQueue serializes concurrent edits without losing the newest snapshot and flushes immediately on demand', async () => {
+  const { createDriveAutoSyncQueue } = await import('./googleDriveBackup.ts');
+
+  const uploadedTaskCounts: number[] = [];
+  let releaseFirstUpload: (() => void) | null = null;
+  let callIndex = 0;
+
+  const queue = createDriveAutoSyncQueue(async (payload) => {
+    callIndex += 1;
+    if (callIndex === 1) {
+      await new Promise<void>((resolve) => {
+        releaseFirstUpload = resolve;
+      });
+    }
+    uploadedTaskCounts.push(payload.workspace.tasks.length);
+    return true;
+  });
+
+  const wsWithTasks = (count: number): WorkspaceState => ({
+    folders: [],
+    projects: [],
+    tasks: Array.from({ length: count }, (_, idx) =>
+      makeMockTask({ id: `tsk-${idx + 1}`, title: `Task ${idx + 1}` })
+    ),
+  });
+
+  // Start first upload immediately
+  queue.enqueue({ workspace: wsWithTasks(1), lang: 'en', darkMode: false }, 0);
+  // While first upload is still in flight, user rapidly adds 2 more tasks
+  queue.enqueue({ workspace: wsWithTasks(2), lang: 'en', darkMode: false }, 600);
+  queue.enqueue({ workspace: wsWithTasks(3), lang: 'en', darkMode: false }, 600);
+
+  assert.equal(queue.hasPending(), true);
+  // Release first upload -> queue should automatically coalesce and run follow-up with 3 tasks!
+  releaseFirstUpload!();
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.deepEqual(uploadedTaskCounts, [1, 3]);
+  assert.equal(queue.hasPending(), false);
+
+  // Enqueue with debounce, then flush immediately (e.g., user switches apps)
+  queue.enqueue({ workspace: wsWithTasks(4), lang: 'en', darkMode: false }, 5000);
+  assert.equal(queue.hasPending(), true);
+  const flushed = await queue.flushNow();
+  assert.equal(flushed, true);
+  assert.deepEqual(uploadedTaskCounts, [1, 3, 4]);
+  assert.equal(queue.hasPending(), false);
+});
+
+test('Google Drive persisted token session hydrates across reloads, expires automatically, and tracks unsynced local changes', async () => {
+  const localStore = new Map<string, string>();
+  const sessionStore = new Map<string, string>();
+  const prevWindow = (globalThis as any).window;
+  (globalThis as any).window = {
+    localStorage: {
+      getItem: (k: string) => (localStore.has(k) ? localStore.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        localStore.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        localStore.delete(k);
+      },
+    },
+    sessionStorage: {
+      getItem: (k: string) => (sessionStore.has(k) ? sessionStore.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        sessionStore.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        sessionStore.delete(k);
+      },
+    },
+  };
+
+  try {
+    const {
+      GDRIVE_TOKEN_SESSION_KEY,
+      getGoogleDriveAccessToken,
+      loadGoogleDriveMeta,
+      markGoogleDriveUnsyncedChange,
+      signOutGoogleDrive,
+    } = await import('./googleDriveBackup.ts');
+
+    // Simulate returning to app after 5 minutes with a still-valid persisted token
+    localStore.set(
+      GDRIVE_TOKEN_SESSION_KEY,
+      JSON.stringify({
+        token: 'valid-reloaded-token',
+        expiresAtMs: Date.now() + 25 * 60_000,
+      })
+    );
+    assert.equal(getGoogleDriveAccessToken(), 'valid-reloaded-token');
+
+    // Marking unsynced change persists across reloads
+    markGoogleDriveUnsyncedChange('2026-12-21T12:30:00Z');
+    const meta = loadGoogleDriveMeta();
+    assert.equal(meta.hasUnsyncedChanges, true);
+    assert.equal(meta.lastLocalChangeAt, '2026-12-21T12:30:00Z');
+
+    // Explicit sign-out clears token from both memory and storage
+    await signOutGoogleDrive();
+    assert.equal(getGoogleDriveAccessToken(), null);
+    assert.equal(localStore.has(GDRIVE_TOKEN_SESSION_KEY), false);
+
+    // Expired token is rejected and purged automatically
+    localStore.set(
+      GDRIVE_TOKEN_SESSION_KEY,
+      JSON.stringify({
+        token: 'expired-token',
+        expiresAtMs: Date.now() - 5_000,
+      })
+    );
+    assert.equal(getGoogleDriveAccessToken(), null);
+    assert.equal(localStore.has(GDRIVE_TOKEN_SESSION_KEY), false);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as any).window;
+    } else {
+      (globalThis as any).window = prevWindow;
+    }
+  }
+});
+
 
 
 

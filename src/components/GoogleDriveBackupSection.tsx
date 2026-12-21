@@ -25,6 +25,7 @@ import { LanguageCode, PdfBrandingProfile, WorkspaceState } from '../types/task'
 import { TranslationDictionary } from '../i18n/translations';
 import { formatDateTimeStamp, formatFileSize } from '../utils/taskLogic';
 import { saveAppPassword, savePdfBranding } from '../utils/offlineStorage';
+import { mergeWorkspaces } from '../utils/backupTools';
 import {
   AUTOSAVE_FILENAME,
   ScannedBackupCandidate,
@@ -65,7 +66,7 @@ interface GoogleDriveBackupSectionProps {
   onSetDarkMode?: (dark: boolean) => void;
   onRestoreWorkspace: (
     nextState: WorkspaceState,
-    options?: { skipLocalFolderOverwrite?: boolean }
+    options?: { skipLocalFolderOverwrite?: boolean; skipGoogleDriveAutoSync?: boolean }
   ) => void;
   onPdfBrandingRestored?: (profile: PdfBrandingProfile) => void;
 }
@@ -264,23 +265,51 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
       const { scanResult, isNewer } = checkRes;
 
       if (scanResult.hasBackup && scanResult.backup) {
+        const resolvedFolderId = scanResult.folderId || targetId;
+        const resolvedFolderName = scanResult.folderName || targetName;
+        const resolvedFileId =
+          scanResult.existingAutosaveFileId || currentMeta.lastBackupFileId;
         const discoveredMeta = saveGoogleDriveMeta({
           ...currentMeta,
           isConfigured: true,
-          folderId: scanResult.folderId || targetId,
-          folderName: scanResult.folderName || targetName,
-          lastBackupFileId:
-            scanResult.existingAutosaveFileId || currentMeta.lastBackupFileId,
+          folderId: resolvedFolderId,
+          folderName: resolvedFolderName,
+          lastBackupFileId: resolvedFileId,
         });
         setDriveMeta(discoveredMeta);
 
         if (isNewer || !currentMeta.lastBackupAt) {
           setPendingDriveRestoreConfirm({
-            folderId: scanResult.folderId || targetId,
-            folderName: scanResult.folderName || targetName,
+            folderId: resolvedFolderId,
+            folderName: resolvedFolderName,
             backup: scanResult.backup,
             existingFileId: scanResult.existingAutosaveFileId,
           });
+        } else if (
+          currentMeta.hasUnsyncedChanges &&
+          currentMeta.autoSyncOnChange !== false
+        ) {
+          // Local device has newly added items/files that have not been backed up yet,
+          // and Drive has no newer edits from another device -> immediately upload them now!
+          setIsUploadingToDrive(true);
+          try {
+            const uploadedMeta = await uploadOrOverwriteBackupInDriveFolder(
+              token,
+              resolvedFolderId,
+              resolvedFolderName,
+              workspace,
+              lang,
+              darkMode,
+              resolvedFileId
+            );
+            setDriveMeta(uploadedMeta);
+            setDriveFeedback({
+              type: 'success',
+              message: t.driveBackupSavedSuccess,
+            });
+          } finally {
+            setIsUploadingToDrive(false);
+          }
         } else {
           setDriveFeedback({
             type: 'success',
@@ -857,6 +886,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
 
     onRestoreWorkspace(cleanReplacement, {
       skipLocalFolderOverwrite: true,
+      skipGoogleDriveAutoSync: true,
     });
 
     const nextMeta = saveGoogleDriveMeta({
@@ -871,6 +901,7 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
         driveMeta.autoSyncOnChange !== undefined
           ? driveMeta.autoSyncOnChange
           : true,
+      hasUnsyncedChanges: false,
     });
     setDriveMeta(nextMeta);
     setPendingDriveRestoreConfirm(null);
@@ -878,6 +909,47 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
     setDriveFeedback({
       type: 'success',
       message: t.backupRestoredSuccess,
+    });
+  };
+
+  const handleConfirmMergeFromDrive = async () => {
+    if (!pendingDriveRestoreConfirm) return;
+    const { folderId, folderName, backup, existingFileId } =
+      pendingDriveRestoreConfirm;
+
+    const { merged } = mergeWorkspaces(workspace, backup.workspace);
+    onRestoreWorkspace(merged, {
+      skipLocalFolderOverwrite: false,
+      skipGoogleDriveAutoSync: true,
+    });
+
+    setPendingDriveRestoreConfirm(null);
+    setIsDrivePickerOpen(false);
+
+    const token = getGoogleDriveAccessToken();
+    if (token) {
+      setIsUploadingToDrive(true);
+      try {
+        const uploadedMeta = await uploadOrOverwriteBackupInDriveFolder(
+          token,
+          folderId,
+          folderName,
+          merged,
+          lang,
+          darkMode,
+          existingFileId || driveMeta.lastBackupFileId
+        );
+        setDriveMeta(uploadedMeta);
+      } catch (err) {
+        handleAuthError(err);
+      } finally {
+        setIsUploadingToDrive(false);
+      }
+    }
+
+    setDriveFeedback({
+      type: 'success',
+      message: t.restoreMergeSuccess,
     });
   };
 
@@ -1763,13 +1835,22 @@ export const GoogleDriveBackupSection: React.FC<GoogleDriveBackupSectionProps> =
               </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col-reverse sm:flex-row flex-wrap items-stretch sm:items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setPendingDriveRestoreConfirm(null)}
                 className="h-9 px-3.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 {t.cancel}
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-merge-with-gdrive-backup-btn"
+                onClick={handleConfirmMergeFromDrive}
+                className="h-9 px-3.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.restoreMergeButton}</span>
               </button>
               <button
                 type="button"

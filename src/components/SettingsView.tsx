@@ -88,7 +88,7 @@ interface SettingsViewProps {
   onSetDarkMode?: (dark: boolean) => void;
   onRestoreWorkspace: (
     nextState: WorkspaceState,
-    options?: { skipLocalFolderOverwrite?: boolean }
+    options?: { skipLocalFolderOverwrite?: boolean; skipGoogleDriveAutoSync?: boolean }
   ) => void;
   onResetDefaultWorkspace: () => void;
   onLockApp?: () => void;

@@ -19,6 +19,7 @@ import {
 
 export const SCOPES = ['https://www.googleapis.com/auth/drive'];
 export const GDRIVE_BACKUP_META_KEY = 'masar_gdrive_backup_meta_v1';
+export const GDRIVE_TOKEN_SESSION_KEY = 'masar_gdrive_token_session_v1';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const GOOGLE_OAUTH_CLIENT_ID = firebaseConfig.oAuthClientId;
 
@@ -39,6 +40,8 @@ export interface GoogleDriveBackupMeta {
   autoSyncOnChange?: boolean;
   connectedEmail?: string;
   connectedDisplayName?: string;
+  hasUnsyncedChanges?: boolean;
+  lastLocalChangeAt?: string | null;
 }
 
 export interface DriveFolderEntry {
@@ -66,6 +69,8 @@ export function getDefaultGoogleDriveMeta(): GoogleDriveBackupMeta {
     lastBackupFileId: null,
     lastBackupBytes: 0,
     autoSyncOnChange: true,
+    hasUnsyncedChanges: false,
+    lastLocalChangeAt: null,
   };
 }
 
@@ -193,7 +198,9 @@ function createDriveAuthProvider(
   return authProvider;
 }
 
-// Strictly in-memory OAuth access token cache (never stored in localStorage or sessionStorage)
+// Short-lived Google Drive OAuth access token cache.
+// Persisted with its exact expiration timestamp so mobile/PWA tab reloads after a few minutes
+// resume Live Sync seamlessly while the token is still valid, and purged immediately on expiry or sign-out.
 let isSigningIn = false;
 let isReconnectingSilently = false;
 let cachedAccessToken: string | null = null;
@@ -208,8 +215,78 @@ let silentReconnectPromise: Promise<{
 } | null> | null = null;
 let silentRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
+function readPersistedDriveTokenSession(): {
+  token: string;
+  expiresAtMs: number;
+} | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw =
+      window.localStorage?.getItem(GDRIVE_TOKEN_SESSION_KEY) ||
+      window.sessionStorage?.getItem(GDRIVE_TOKEN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      token?: string;
+      expiresAtMs?: number;
+    };
+    if (
+      typeof parsed?.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed?.expiresAtMs === 'number' &&
+      isDriveTokenFresh(parsed.token, parsed.expiresAtMs, Date.now(), 15_000)
+    ) {
+      return { token: parsed.token, expiresAtMs: parsed.expiresAtMs };
+    }
+    // Expired -> remove immediately
+    window.localStorage?.removeItem(GDRIVE_TOKEN_SESSION_KEY);
+    window.sessionStorage?.removeItem(GDRIVE_TOKEN_SESSION_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePersistedDriveTokenSession(
+  token: string,
+  expiresAtMs: number
+): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const payload = JSON.stringify({ token, expiresAtMs });
+    window.localStorage?.setItem(GDRIVE_TOKEN_SESSION_KEY, payload);
+    window.sessionStorage?.setItem(GDRIVE_TOKEN_SESSION_KEY, payload);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function removePersistedDriveTokenSession(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage?.removeItem(GDRIVE_TOKEN_SESSION_KEY);
+    window.sessionStorage?.removeItem(GDRIVE_TOKEN_SESSION_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
- * Pure helper to determine whether an in-memory access token is still fresh.
+ * Marks that local workspace data has changed since the last completed Google Drive backup.
+ * Persisted in localStorage so unsynced additions survive reloads and get uploaded automatically.
+ */
+export function markGoogleDriveUnsyncedChange(
+  nowIso = new Date().toISOString()
+): GoogleDriveBackupMeta {
+  const current = loadGoogleDriveMeta();
+  return saveGoogleDriveMeta({
+    ...current,
+    hasUnsyncedChanges: true,
+    lastLocalChangeAt: nowIso,
+  });
+}
+
+/**
+ * Pure helper to determine whether an access token is still fresh.
  */
 export function isDriveTokenFresh(
   token: string | null,
@@ -225,6 +302,7 @@ export function isDriveTokenFresh(
 function clearCachedDriveToken(): void {
   cachedAccessToken = null;
   cachedTokenExpiresAt = 0;
+  removePersistedDriveTokenSession();
   if (silentRefreshTimer) {
     clearTimeout(silentRefreshTimer);
     silentRefreshTimer = null;
@@ -238,6 +316,7 @@ function setCachedDriveToken(token: string, expiresInSeconds = 3300): void {
       ? expiresInSeconds
       : 3300;
   cachedTokenExpiresAt = Date.now() + ttlSeconds * 1000;
+  writePersistedDriveTokenSession(token, cachedTokenExpiresAt);
 
   if (silentRefreshTimer) {
     clearTimeout(silentRefreshTimer);
@@ -872,8 +951,16 @@ export async function signInWithGoogleDrive(
 }
 
 export function getGoogleDriveAccessToken(): string | null {
-  if (!cachedAccessToken) return null;
-  if (cachedTokenExpiresAt > 0 && Date.now() >= cachedTokenExpiresAt - 10_000) {
+  if (!cachedAccessToken) {
+    const restored = readPersistedDriveTokenSession();
+    if (restored) {
+      cachedAccessToken = restored.token;
+      cachedTokenExpiresAt = restored.expiresAtMs;
+    } else {
+      return null;
+    }
+  }
+  if (cachedTokenExpiresAt > 0 && Date.now() >= cachedTokenExpiresAt - 15_000) {
     clearCachedDriveToken();
     return null;
   }
@@ -882,12 +969,13 @@ export function getGoogleDriveAccessToken(): string | null {
 
 /**
  * Signs out of Google Drive on THIS device only.
- * Clears the remembered account metadata on this device so auto-reconnect stops,
+ * Clears the remembered account metadata and cached token on this device so auto-reconnect stops,
  * while keeping the selected Drive folder preference intact.
  * Does NOT call oauth2.googleapis.com/revoke so other signed-in devices (PC / Phone)
  * remain signed in and continue syncing without interruption.
  */
 export async function signOutGoogleDrive(): Promise<void> {
+  clearQueuedGoogleDriveAutoBackup();
   clearCachedDriveToken();
   cachedDriveUser = null;
   currentSyncStatus = 'idle';
@@ -1247,6 +1335,7 @@ export async function uploadOrOverwriteBackupInDriveFolder(
   darkMode: boolean,
   existingFileId?: string | null
 ): Promise<GoogleDriveBackupMeta> {
+  const uploadStartedAt = new Date().toISOString();
   setGoogleDriveSyncStatus('syncing', null);
 
   try {
@@ -1382,6 +1471,10 @@ export async function uploadOrOverwriteBackupInDriveFolder(
     };
 
     const currentMeta = loadGoogleDriveMeta();
+    const hadNewerLocalEditDuringUpload = Boolean(
+      currentMeta.lastLocalChangeAt &&
+        currentMeta.lastLocalChangeAt > uploadStartedAt
+    );
     const saved = saveGoogleDriveMeta({
       ...currentMeta,
       isConfigured: true,
@@ -1394,6 +1487,7 @@ export async function uploadOrOverwriteBackupInDriveFolder(
         currentMeta.autoSyncOnChange !== undefined
           ? currentMeta.autoSyncOnChange
           : true,
+      hasUnsyncedChanges: hadNewerLocalEditDuringUpload,
     });
     setGoogleDriveSyncStatus('synced', null);
     return saved;
@@ -1404,6 +1498,192 @@ export async function uploadOrOverwriteBackupInDriveFolder(
     );
     throw err;
   }
+}
+
+export interface DriveAutoSyncPayload {
+  workspace: WorkspaceState;
+  lang: LanguageCode;
+  darkMode: boolean;
+}
+
+export interface DriveAutoSyncQueueController {
+  enqueue: (payload: DriveAutoSyncPayload, debounceMs?: number) => void;
+  flushNow: () => Promise<boolean>;
+  clear: () => void;
+  hasPending: () => boolean;
+}
+
+/**
+ * Creates a serialized, race-free, coalescing auto-backup queue:
+ * - Only one Drive upload runs at a time (never lets an older edit overwrite a newer one).
+ * - If edits happen while an upload is in progress, immediately runs one follow-up upload with the newest snapshot.
+ * - Supports immediate flush when the user backgrounds/closes the app.
+ * - Automatically retries transient failures with backoff while preserving the latest snapshot.
+ */
+export function createDriveAutoSyncQueue(
+  uploadFn: (payload: DriveAutoSyncPayload) => Promise<boolean>
+): DriveAutoSyncQueueController {
+  let latestPayload: DriveAutoSyncPayload | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let isUploading = false;
+  let needsFollowUp = false;
+  let retryCount = 0;
+
+  const clearTimers = () => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const runLoop = async (): Promise<boolean> => {
+    if (isUploading) {
+      needsFollowUp = true;
+      return false;
+    }
+    if (!latestPayload) return true;
+
+    isUploading = true;
+    let lastSucceeded = false;
+
+    try {
+      while (latestPayload) {
+        const snapshotToSend: DriveAutoSyncPayload = latestPayload;
+        needsFollowUp = false;
+
+        try {
+          const ok = await uploadFn(snapshotToSend);
+          if (ok) {
+            lastSucceeded = true;
+            retryCount = 0;
+            // Only clear latestPayload if no newer snapshot arrived during this upload
+            if (latestPayload === snapshotToSend && !needsFollowUp) {
+              latestPayload = null;
+            }
+          } else {
+            // Token missing or auto-sync paused — keep snapshot queued for reconnect
+            lastSucceeded = false;
+            break;
+          }
+        } catch (err: any) {
+          lastSucceeded = false;
+          const code = err?.code || '';
+          const msg = String(err?.message || '');
+          // If auth expired or scope missing, stop retrying until user signs back in
+          if (code === 'AUTH_EXPIRED' || code === 'INSUFFICIENT_SCOPE' || msg === 'AUTH_EXPIRED') {
+            break;
+          }
+          // Transient network / 5xx error -> schedule automatic retry with backoff
+          retryCount = Math.min(retryCount + 1, 4);
+          const backoffMs = Math.min(30_000, retryCount * 5_000);
+          if (retryTimer) clearTimeout(retryTimer);
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            void runLoop();
+          }, backoffMs);
+          break;
+        }
+      }
+    } finally {
+      isUploading = false;
+    }
+
+    return lastSucceeded;
+  };
+
+  return {
+    enqueue(payload: DriveAutoSyncPayload, debounceMs = 600) {
+      latestPayload = payload;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (isUploading) {
+        needsFollowUp = true;
+        return;
+      }
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      if (debounceMs <= 0) {
+        void runLoop();
+        return;
+      }
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void runLoop();
+      }, debounceMs);
+    },
+
+    async flushNow(): Promise<boolean> {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      return runLoop();
+    },
+
+    clear() {
+      clearTimers();
+      latestPayload = null;
+      needsFollowUp = false;
+      retryCount = 0;
+    },
+
+    hasPending(): boolean {
+      return Boolean(latestPayload);
+    },
+  };
+}
+
+const defaultDriveAutoSyncQueue = createDriveAutoSyncQueue(async (payload) => {
+  const latestToken = getGoogleDriveAccessToken();
+  const latestMeta = loadGoogleDriveMeta();
+  if (!latestToken || latestMeta.autoSyncOnChange === false) {
+    return false;
+  }
+  await uploadOrOverwriteBackupInDriveFolder(
+    latestToken,
+    latestMeta.folderId || 'root',
+    latestMeta.folderName || 'My Drive',
+    payload.workspace,
+    payload.lang,
+    payload.darkMode,
+    latestMeta.lastBackupFileId
+  );
+  return true;
+});
+
+export function enqueueGoogleDriveAutoBackup(
+  payload: DriveAutoSyncPayload,
+  debounceMs = 600
+): void {
+  defaultDriveAutoSyncQueue.enqueue(payload, debounceMs);
+}
+
+export function flushGoogleDriveAutoBackupNow(): Promise<boolean> {
+  return defaultDriveAutoSyncQueue.flushNow();
+}
+
+export function clearQueuedGoogleDriveAutoBackup(): void {
+  defaultDriveAutoSyncQueue.clear();
+}
+
+export function hasQueuedOrUnsyncedDriveChanges(): boolean {
+  return (
+    defaultDriveAutoSyncQueue.hasPending() ||
+    Boolean(loadGoogleDriveMeta().hasUnsyncedChanges)
+  );
 }
 
 /**

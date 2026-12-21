@@ -95,15 +95,19 @@ import {
   updateProject,
 } from './utils/taskLogic';
 import {
+  chooseAuthoritativeWorkspace,
   getDefaultWorkspaceState,
   isSessionUnlocked,
   loadSavedLanguage,
   loadSavedTheme,
   loadSyncMeta,
+  loadWorkspaceFromIndexedDB,
   loadWorkspaceFromLocalStorage,
   OfflineSyncMeta,
+  requestPersistentBrowserStorage,
   saveLanguage,
   saveTheme,
+  saveWorkspaceToIndexedDB,
   saveWorkspaceToLocalStorage,
   setSessionUnlocked,
 } from './utils/offlineStorage';
@@ -113,13 +117,16 @@ import {
   overwriteLocalSaveFile,
 } from './utils/localFolderSync';
 import {
+  enqueueGoogleDriveAutoBackup,
+  flushGoogleDriveAutoBackupNow,
   getGoogleDriveAccessToken,
+  hasQueuedOrUnsyncedDriveChanges,
   initGoogleDriveAuth,
   isGoogleDriveAccountLinked,
   loadGoogleDriveMeta,
+  markGoogleDriveUnsyncedChange,
   preloadGoogleIdentityScript,
   trySilentGoogleDriveReconnect,
-  uploadOrOverwriteBackupInDriveFolder,
 } from './utils/googleDriveBackup';
 import { incrementEditsSinceBackup } from './utils/backupTools';
 import { SidebarTree } from './components/SidebarTree';
@@ -309,51 +316,165 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const gdriveAutoSyncTimerRef = useRef<number | null>(null);
-  const pendingDriveAutoSyncRef = useRef<{
+  const isIdbHydratedRef = useRef<boolean>(false);
+  const hasUserEditedSinceMountRef = useRef<boolean>(false);
+  const latestStateRef = useRef<{
     workspace: WorkspaceState;
     lang: LanguageCode;
     darkMode: boolean;
-  } | null>(null);
+  }>({
+    workspace,
+    lang,
+    darkMode: isDarkMode,
+  });
+
+  useEffect(() => {
+    latestStateRef.current = { workspace, lang, darkMode: isDarkMode };
+  }, [workspace, lang, isDarkMode]);
+
+  // Hydrate full-capacity IndexedDB workspace (including all attached files & photos)
+  // on startup so data exceeding localStorage's ~5MB quota is NEVER lost after leaving the app.
+  useEffect(() => {
+    let cancelled = false;
+    void requestPersistentBrowserStorage();
+
+    (async () => {
+      try {
+        const idbSnap = await loadWorkspaceFromIndexedDB();
+        if (cancelled) return;
+
+        const localSnap = {
+          workspace: latestStateRef.current.workspace,
+          meta: loadSyncMeta(),
+        };
+        const chosen = chooseAuthoritativeWorkspace(localSnap, idbSnap);
+
+        if (
+          chosen.source === 'indexeddb' &&
+          chosen.snapshot &&
+          !hasUserEditedSinceMountRef.current
+        ) {
+          const currentLang = loadSavedLanguage();
+          const hydratedWithReminders = generateDueTaskReminders(
+            chosen.snapshot.workspace,
+            new Date(),
+            {
+              overdueTitle: TRANSLATIONS[currentLang].overdueReminderTitle,
+              dueTodayTitle: TRANSLATIONS[currentLang].dueTodayReminderTitle,
+              dueTomorrowTitle: TRANSLATIONS[currentLang].dueTomorrowReminderTitle,
+            }
+          );
+          latestStateRef.current = {
+            ...latestStateRef.current,
+            workspace: hydratedWithReminders,
+          };
+          setWorkspace(hydratedWithReminders);
+          setSyncMeta(chosen.snapshot.meta);
+          setSelectedNode((prevNode) => {
+            if (
+              prevNode.type === 'project' &&
+              !hydratedWithReminders.projects.some((p) => p.id === prevNode.id)
+            ) {
+              return hydratedWithReminders.projects[0]
+                ? { type: 'project', id: hydratedWithReminders.projects[0].id }
+                : { type: 'dashboard' };
+            }
+            if (
+              prevNode.type === 'folder' &&
+              !hydratedWithReminders.folders.some((f) => f.id === prevNode.id)
+            ) {
+              return hydratedWithReminders.projects[0]
+                ? { type: 'project', id: hydratedWithReminders.projects[0].id }
+                : { type: 'dashboard' };
+            }
+            if (
+              prevNode.type === 'task' &&
+              !hydratedWithReminders.tasks.some((tsk) => tsk.id === prevNode.id)
+            ) {
+              return hydratedWithReminders.projects[0]
+                ? { type: 'project', id: hydratedWithReminders.projects[0].id }
+                : { type: 'dashboard' };
+            }
+            return prevNode;
+          });
+        } else if (!idbSnap && !hasUserEditedSinceMountRef.current) {
+          // Ensure IndexedDB always has a mirror of the current local workspace
+          void saveWorkspaceToIndexedDB(localSnap.workspace, localSnap.meta);
+        }
+      } finally {
+        if (!cancelled) {
+          isIdbHydratedRef.current = true;
+          // If a valid Drive token was restored across reload and there are unsynced local changes, flush them now
+          const driveMeta = loadGoogleDriveMeta();
+          if (
+            driveMeta.autoSyncOnChange !== false &&
+            isGoogleDriveAccountLinked() &&
+            getGoogleDriveAccessToken() &&
+            hasQueuedOrUnsyncedDriveChanges()
+          ) {
+            enqueueGoogleDriveAutoBackup(latestStateRef.current, 0);
+          }
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     preloadGoogleIdentityScript();
-    const unsubDriveAuth = initGoogleDriveAuth((_user, token) => {
-      const pending = pendingDriveAutoSyncRef.current;
-      const latestMeta = loadGoogleDriveMeta();
-      if (pending && token && latestMeta.autoSyncOnChange !== false) {
-        pendingDriveAutoSyncRef.current = null;
-        uploadOrOverwriteBackupInDriveFolder(
-          token,
-          latestMeta.folderId || 'root',
-          latestMeta.folderName || 'My Drive',
-          pending.workspace,
-          pending.lang,
-          pending.darkMode,
-          latestMeta.lastBackupFileId
-        ).catch(() => {
-          // Sync error status is recorded in googleDriveBackup state
-        });
-      }
-    });
+    const unsubDriveAuth = initGoogleDriveAuth();
 
     if (isGoogleDriveAccountLinked()) {
       void trySilentGoogleDriveReconnect();
     }
 
-    const handleVisibilityRestore = () => {
+    const flushPendingDriveChangesIfReady = () => {
+      const latestMeta = loadGoogleDriveMeta();
       if (
-        document.visibilityState === 'visible' &&
-        isGoogleDriveAccountLinked() &&
-        !getGoogleDriveAccessToken()
+        !isIdbHydratedRef.current ||
+        latestMeta.autoSyncOnChange === false ||
+        !isGoogleDriveAccountLinked() ||
+        !getGoogleDriveAccessToken() ||
+        !hasQueuedOrUnsyncedDriveChanges()
       ) {
-        void trySilentGoogleDriveReconnect();
+        return;
+      }
+      enqueueGoogleDriveAutoBackup(latestStateRef.current, 0);
+      void flushGoogleDriveAutoBackupNow();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        // User is leaving / switching apps — flush queued Drive changes immediately before OS suspends tab
+        flushPendingDriveChangesIfReady();
+      } else if (document.visibilityState === 'visible') {
+        if (isGoogleDriveAccountLinked() && !getGoogleDriveAccessToken()) {
+          void trySilentGoogleDriveReconnect();
+        } else {
+          flushPendingDriveChangesIfReady();
+        }
       }
     };
-    document.addEventListener('visibilitychange', handleVisibilityRestore);
+
+    const handlePageHide = () => {
+      flushPendingDriveChangesIfReady();
+    };
+
+    const handleOnline = () => {
+      flushPendingDriveChangesIfReady();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('online', handleOnline);
     return () => {
       unsubDriveAuth();
-      document.removeEventListener('visibilitychange', handleVisibilityRestore);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
 
@@ -373,54 +494,25 @@ export default function App() {
       );
     }
 
-    // Debounced background Google Drive Auto-Backup on Change
-    const gdriveMeta = loadGoogleDriveMeta();
-    if (
-      !options?.skipGoogleDriveAutoSync &&
-      gdriveMeta.autoSyncOnChange !== false &&
-      isGoogleDriveAccountLinked()
-    ) {
-      const gdriveToken = getGoogleDriveAccessToken();
-      if (!gdriveToken) {
-        // Queue latest state and silently restore the Google Drive token so changes sync automatically
-        pendingDriveAutoSyncRef.current = {
-          workspace: targetWorkspace,
-          lang: targetLang,
-          darkMode: targetDarkMode,
-        };
-        void trySilentGoogleDriveReconnect();
-        return;
-      }
-
-      if (gdriveAutoSyncTimerRef.current) {
-        window.clearTimeout(gdriveAutoSyncTimerRef.current);
-      }
-      gdriveAutoSyncTimerRef.current = window.setTimeout(() => {
-        const latestToken = getGoogleDriveAccessToken();
-        const latestMeta = loadGoogleDriveMeta();
-        if (!latestToken || latestMeta.autoSyncOnChange === false) {
-          if (!latestToken && latestMeta.autoSyncOnChange !== false) {
-            pendingDriveAutoSyncRef.current = {
-              workspace: targetWorkspace,
-              lang: targetLang,
-              darkMode: targetDarkMode,
-            };
-            void trySilentGoogleDriveReconnect();
-          }
-          return;
+    // Serialized, race-free Google Drive Auto-Backup on Change
+    if (!options?.skipGoogleDriveAutoSync) {
+      const updatedMeta = markGoogleDriveUnsyncedChange();
+      if (
+        updatedMeta.autoSyncOnChange !== false &&
+        isGoogleDriveAccountLinked()
+      ) {
+        enqueueGoogleDriveAutoBackup(
+          {
+            workspace: targetWorkspace,
+            lang: targetLang,
+            darkMode: targetDarkMode,
+          },
+          600
+        );
+        if (!getGoogleDriveAccessToken()) {
+          void trySilentGoogleDriveReconnect();
         }
-        uploadOrOverwriteBackupInDriveFolder(
-          latestToken,
-          latestMeta.folderId || 'root',
-          latestMeta.folderName || 'My Drive',
-          targetWorkspace,
-          targetLang,
-          targetDarkMode,
-          latestMeta.lastBackupFileId
-        ).catch(() => {
-          // Sync error status is recorded in googleDriveBackup state
-        });
-      }, 1200);
+      }
     }
   };
 
@@ -430,8 +522,14 @@ export default function App() {
   }) => {
     const nextLang = overrides?.lang ?? lang;
     const nextDark = overrides?.darkMode ?? isDarkMode;
+    hasUserEditedSinceMountRef.current = true;
+    latestStateRef.current = {
+      workspace: latestStateRef.current.workspace,
+      lang: nextLang,
+      darkMode: nextDark,
+    };
     incrementEditsSinceBackup();
-    triggerAutomaticBackups(workspace, nextLang, nextDark);
+    triggerAutomaticBackups(latestStateRef.current.workspace, nextLang, nextDark);
   };
 
   const handleConfirmTaskImport = (
@@ -455,6 +553,7 @@ export default function App() {
     updater: (prev: WorkspaceState) => WorkspaceState,
     options?: { skipLocalFolderOverwrite?: boolean; skipGoogleDriveAutoSync?: boolean }
   ) => {
+    hasUserEditedSinceMountRef.current = true;
     setWorkspace((prev) => {
       const updated = updater(prev);
       const withReminders = generateDueTaskReminders(updated, new Date(), {
@@ -464,6 +563,11 @@ export default function App() {
       });
       const nextMeta = saveWorkspaceToLocalStorage(withReminders, syncMeta);
       setSyncMeta(nextMeta);
+      latestStateRef.current = {
+        workspace: withReminders,
+        lang,
+        darkMode: isDarkMode,
+      };
 
       // Track edits since last manual backup for backup health indicator
       incrementEditsSinceBackup();
